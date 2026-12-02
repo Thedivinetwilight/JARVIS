@@ -46,7 +46,7 @@ observe → interpret → appraise → retrieve → assess → plan → act → 
 record. Each stage is recorded in the `cycles` table and linked events share the cycle id
 (`jarvis trace`).
 
-## Data model (schema version 10)
+## Data model (schema version 12)
 `identity`, `runtime_instances`, `sessions`, `state_kv`, `events` (+`episode_fts`),
 `memory_items` (+`memory_fts`), `memory_conflicts`, `projects`, `goals`, `tasks`,
 `task_dependencies`, `operations`, `cycles`, `schema_migrations`; from migration 3:
@@ -149,6 +149,20 @@ are the same mechanisms as every other action; this layer adds no new authority.
 Egress is a third, independent layer: `egress.GUARD` refuses every non-loopback socket
 connection unless the calling code is inside an explicit declaration for that host and port
 (the model provider is the only such path in this build).
+
+## Voice (schema 11)
+
+`voice_io.py` is an adapter layer at the edge of the same pipeline: capture (`arecord`, Termux),
+energy VAD, local ASR (whisper CLI, vosk) and local TTS (espeak-ng, piper, Termux). A turn calls
+`app.think(text, channel="voice")`, so memory, references, objectives, tools and permissions are
+identical to text. Audio is never stored by default; sessions and turns are.
+
+## Proactive runtime (schema 12)
+
+`sources → EventPipeline (16 steps) → AttentionPolicy → NotificationService` runs inside
+`Runtime.tick()`, alongside the scheduler and the objective watch. The runtime is a separate daemon
+with a lease, persisted tick state and a kill switch. Classification, dedup, priority and routing are
+deterministic; a model is reachable only through an escalated bounded objective, capped per hour.
 
 ## Deliberate non-goals in this milestone
 No arbitrary shell execution, browser automation, background self-modification, financial

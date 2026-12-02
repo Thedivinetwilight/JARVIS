@@ -1,12 +1,54 @@
 # Development status (authoritative) — updated 2026-11-26
 
-Version `0.8.0` · kernel generation `genesis-0.1` · **schema version 10** · branch
-`arena/0680961f-jarvis` (branched from `64739fe`). Local test result: **596 passed**
-(Python 3.11.2, `pytest -o addopts=""`). Evaluations: `eval objectives` **28/28**,
-`eval cognition` **13/13**, `eval memory` **13/13**, `eval research` **17/17**, `eval computer` **14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
+Version `0.9.0` · kernel generation `genesis-0.1` · **schema version 12** · branch
+`arena/0680961f-jarvis` (branched from `64739fe`). Local test result: **646 passed**
+(Python 3.11.2, `pytest -o addopts=""`). Evaluations: `eval voice` **14/14** (3 real, 11 labelled
+simulated), `eval monitor` **18/18** (all real), `eval runtime-acceptance` **9/9 (A–I)**,
+plus the earlier suites: `eval objectives` **28/28**, `eval cognition` **13/13**,
+`eval memory` **13/13**, `eval research` **17/17**, `eval computer` **14/14**,
+`eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
 **GitHub Actions was green on Python 3.10–3.13** for the Mission 003 commit `49147d5`
-(runs 46040581495 / 46040591127, 2026-11-26); Missions 004–006 have not been pushed to CI
-from this session. Not released; no merge to `main` has been performed.
+(runs 46040581495 / 46040591127, 2026-11-26); later missions have not been pushed to CI from
+this session. Not released; no merge to `main` has been performed.
+
+**Repository history note (honest):** after a sandbox reset the branch was at `64739fe` with the
+Missions 004–008 work present as uncommitted files. It was committed as `2ffafd6`
+("Checkpoint: Missions 004-008 restored after environment reset"). The earlier reported commit
+hashes for Missions 004–008 are not present on this branch and are not claimed.
+
+## Mission 010 — always-on proactive intelligence (2026-11-26, schema 12)
+
+A persistent runtime (`jarvis runtime start|stop|tick|recover|run`, `Runtime.tick`) with bounded
+phases, a lease so two daemons cannot double-act, restart recovery of the tick counter, queue and
+watch rows, and a kill switch. Permissioned monitoring (system, project, information, objective,
+workflow; information and filesystem off by default; camera/microphone/clipboard/history/messages/
+location excluded), a 16-step event pipeline with a returned trace, attention priorities with
+interruption cost/quiet hours/budget, notification intelligence (persist-first, dedup, batching,
+ack, expiry, probed channels only), objective watch with exponential backoff and bounded recovery
+requests, and voice as one more proactive channel. No model is called per tick; escalations are
+capped at six per hour. Full record: `docs/MISSION-010.md`; report: `docs/REPORT-009-010.md`.
+
+| Area | Change | Evidence |
+|---|---|---|
+| Schema | migration 12: `monitor_sources`, `event_observations`, `notifications`, `notification_deliveries`, `runtime_ticks`, `objective_watch` | `tests/test_migrations.py`, `tests/test_runtime.py` |
+| Runtime | bounded tick (scheduler, monitors, notifications, objectives), daemon loop, lease, recovery, kill switch | `tests/test_runtime.py` (32), acceptance C/F |
+| Monitoring | five opt-in sources with per-source scopes, bounded intervals and work per poll | eval `inventory/isolation/polling_bounds` |
+| Events | 16 deterministic steps with storage-level dedup and state-change detection | eval `dedup/state_change/permission` |
+| Attention | critical/high/medium/low/silent, cost 1/4/12/20/0, 12-point hourly budget, quiet hours | eval `attention`, acceptance E |
+| Notifications | persist-first, unique dedupe key, batching digest, ack, expiry, channel probing | eval `delivery/channels/batching`, acceptance G |
+| Objectives | stall detection, backoff 60 s→3600 s, one notification per period, bounded recovery request | eval `objective_watch` |
+| Security | scoped sources, redaction, inert injected text, no permissions from events, kill switch, audit | eval `security`, acceptance I |
+| Limits | no OS service unit installed, polling only (no inotify/webhooks), external notification channels absent, delivery is at-least-once | `docs/MISSION-010.md` §9 |
+
+## Mission 009 — local voice as an interface (2026-11-26, schema 11)
+
+Local capture (ALSA/Termux), energy VAD, replaceable local ASR (whisper CLI / vosk) and TTS
+(espeak-ng / piper / Termux), wake-word/push-to-talk/manual/session activation, explicit
+microphone control, immediate stop, speech interruption that keeps objectives alive, no audio
+retention and no upload, and conversation routed through `app.think(channel="voice")`. Recognition,
+synthesis and capture are absent on this machine and are reported as such; the pipeline,
+permissions, memory, persistence and privacy are exercised for real with scripted audio. Full
+record: `docs/MISSION-009.md`; report: `docs/REPORT-009-010.md`.
 
 ## Mission 008 — perception and visual intelligence (2026-11-26)
 

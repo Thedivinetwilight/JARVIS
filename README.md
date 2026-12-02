@@ -6,9 +6,9 @@ record of everything it does, and picks up where you left off. Standard library 
 Python 3.10–3.13 (CI matrix green); designed to run on a laptop or Android/Termux (not yet run
 there — see STATUS).
 
-> Release: **0.8.0 — Genesis 0.1**, built on Core v0.2, with Missions 001–006 (consolidation,
+> Release: **0.9.0 — Genesis 0.1**, built on Core v0.2, with Missions 001–010 (consolidation,
 > objectives, grounding, cognitive pipeline, persistent memory, research, digital control,
-> perception), schema version 10.
+> perception, local voice, always-on proactive runtime), schema version 12.
 > This is a tested foundation, not a claim of general intelligence or of feelings.
 > Without a language model JARVIS still works (deterministically); with one configured it
 > can also hold free-form conversation. See [docs/STATUS.md](docs/STATUS.md) for exactly
@@ -155,7 +155,7 @@ plus `JARVIS_GEMINI_API_KEY` for Gemini. See [docs/CONFIGURATION.md](docs/CONFIG
 
 ## Development
 ```bash
-python -m pytest                     # 596 tests (acceptance tests in tests/acceptance)
+python -m pytest                     # 646 tests (acceptance tests in tests/acceptance)
 python -m jarvis eval retrieval      # EXP-001 on the pinned evaluation set
 python -m jarvis eval objectives     # 28-scenario objective suite
 python -m jarvis eval cognition      # 13-scenario cognition suite

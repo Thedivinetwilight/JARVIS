@@ -55,7 +55,19 @@ lines/blocks/confidence, untrusted OCR text with injection flagging, resource ca
 caching, tools/planner/CLI/API integration, and an integrated acceptance suite A–G. Record:
 `docs/MISSION-008.md`; ADR-0035; report: `docs/FINAL-REPORT.md`.
 
-## Proposed next: Missions 009–012
+### M9 — Local voice as an interface (2026-11-26, schema 11)
+Local ASR/VAD/TTS adapters behind availability probes, explicit microphone control, wake word /
+push-to-talk / manual / session activation, immediate stop, interruption that keeps objectives
+alive, no audio retention, and all turns through the existing pipeline. Record:
+`docs/MISSION-009.md`; ADR-0036.
+
+### M10 — Always-on proactive intelligence (2026-11-26, schema 12)
+Persistent runtime with bounded ticks, permissioned monitoring, a 16-step event pipeline, attention
+priorities with interruption cost and quiet hours, notification intelligence with honest channels
+and at-least-once delivery, objective watch with backoff, and a model-free tick with a capped
+escalation budget. Record: `docs/MISSION-010.md`; ADR-0037/0038.
+
+## Proposed next: Missions 011–012
 Integrated perception (image/screenshot understanding, OCR, UI perception, visual context,
 regions, structured observations) within real hardware limits: OCR with text, positions, layout,
 confidence and failure handling; inputs from user images and files; visual observations feeding

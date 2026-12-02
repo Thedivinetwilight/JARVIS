@@ -95,11 +95,40 @@ def build_parser() -> argparse.ArgumentParser:
     runs = sub.add_parser("runs", help="Recent cognitive-pipeline runs"); runs.add_argument("--limit", type=int, default=10)
     runs.add_argument("--session", default=None)
     sub.add_parser("chat", help="Interactive conversation (type /help)")
-    voicep = sub.add_parser("voice", help="Spoken conversation via Termux:API (Android)")
+    voicep = sub.add_parser("voice", help="Local voice: status, say, listen or the Termux loop")
+    voicep.add_argument("action", nargs="?", default="status",
+                        choices=["status", "say", "listen", "loop"])
+    voicep.add_argument("text", nargs="?")
     voicep.add_argument("--max-turns", type=int, default=None)
     sub.add_parser("resume", help="Where were we? (unfinished work, pending approvals, last session)")
     trace = sub.add_parser("trace", help="Show a cognitive-cycle trace (default: last)"); trace.add_argument("cycle_id", nargs="?")
     ev = sub.add_parser("events", help="Recent experience-log events"); ev.add_argument("--limit", type=int, default=30); ev.add_argument("--include-sensitive", action="store_true")
+    ev.add_argument("--observations", action="store_true", help="Observed events instead of the log")
+    ev.add_argument("--stats", action="store_true", help="Counts by kind and status")
+    rtp = sub.add_parser("runtime", help="Always-on runtime: status, start, stop, tick, recover")
+    rtp.add_argument("action", nargs="?", default="status",
+                     choices=["status", "start", "stop", "tick", "recover", "run"])
+    rtp.add_argument("--interval", type=float, default=30.0)
+    rtp.add_argument("--max-ticks", type=int, default=None)
+    rtp.add_argument("--reason", default="owner request")
+    ntp = sub.add_parser("notifications", help="Proactive notifications: inbox, delivery, ack")
+    ntp.add_argument("action", nargs="?", default="list",
+                     choices=["list", "inbox", "ack", "inventory", "deliver", "history"])
+    ntp.add_argument("id", nargs="?")
+    ntp.add_argument("--limit", type=int, default=20)
+    ntp.add_argument("--priority", default=None)
+    mnp = sub.add_parser("monitors", help="Permission-controlled monitoring sources")
+    mnp.add_argument("action", nargs="?", default="status",
+                     choices=["status", "enable", "disable", "interval"])
+    mnp.add_argument("name", nargs="?")
+    mnp.add_argument("seconds", nargs="?", type=int)
+    atp = sub.add_parser("attention", help="Attention policy: priorities, quiet hours, budget")
+    atp.add_argument("action", nargs="?", default="show", choices=["show", "set"])
+    atp.add_argument("--quiet-hours", default=None, help="HH:MM-HH:MM, or 'off'")
+    atp.add_argument("--interrupt-from", default=None, choices=["critical", "high", "medium", "low"])
+    atp.add_argument("--hourly-budget", type=int, default=None)
+    atp.add_argument("--voice-channel", default=None, choices=["on", "off"])
+    atp.add_argument("--dry-run", default=None, choices=["on", "off"])
     ops = sub.add_parser("ops", help="List operations"); ops.add_argument("--status")
     appr = sub.add_parser("approve", help="Approve a proposed operation"); appr.add_argument("id", type=int)
     deny = sub.add_parser("deny", help="Deny a proposed operation"); deny.add_argument("id", type=int)
@@ -121,6 +150,12 @@ def build_parser() -> argparse.ArgumentParser:
     ecp.add_argument("--out", default=None, help="Write the JSON report here")
     evp = evalp.add_parser("vision", help="Measure image inspection, OCR, structure, resources and safety")
     evp.add_argument("--out", default=None, help="Write the JSON report here")
+    evv = evalp.add_parser("voice", help="Measure voice capture, recognition, conversation and privacy")
+    evv.add_argument("--out", default=None, help="Write the JSON report here")
+    evm = evalp.add_parser("monitor", help="Measure monitoring, attention, events, notifications and the runtime")
+    evm.add_argument("--out", default=None, help="Write the JSON report here")
+    eva = evalp.add_parser("runtime-acceptance", help="Run the integrated acceptance scenarios A-I")
+    eva.add_argument("--out", default=None, help="Write the JSON report here")
     eap = evalp.add_parser("acceptance", help="Run the integrated acceptance scenarios A-G")
     eap.add_argument("--out", default=None, help="Write the JSON report here")
     serve = sub.add_parser("serve"); serve.add_argument("--host"); serve.add_argument("--port", type=int)
@@ -259,6 +294,33 @@ def main(argv: list[str] | None = None) -> None:
         if args.out:
             write_acceptance(report, Path(args.out))
         _print(report)
+        return
+    if args.command == "eval" and args.action == "monitor":
+        from .monitor_eval import run_monitor_eval, write_report as write_monitor_report
+        report = run_monitor_eval()
+        if args.out:
+            write_monitor_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "execution", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "runtime-acceptance":
+        from .runtime_acceptance import run_runtime_acceptance, write_report as write_runtime_report
+        report = run_runtime_acceptance()
+        if args.out:
+            write_runtime_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "title", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "voice":
+        from .voice_eval import run_voice_eval, write_report as write_voice_report
+        report = run_voice_eval()
+        if args.out:
+            write_voice_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "execution", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
         return
     if args.command == "eval" and args.action == "vision":
         from .vision_eval import run_vision_eval, write_report as write_vision_report
@@ -491,15 +553,128 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
         _print(app.pipeline.runs(session_id=args.session, limit=args.limit))
     elif args.command == "chat":
         _chat(app)
+    elif args.command == "runtime":
+        from .runtime import describe_runtime
+        if args.action == "status":
+            _print({"inventory": describe_runtime(app.store), **app.runtime.status()})
+        elif args.action == "tick":
+            _print(app.runtime.tick())
+        elif args.action == "start":
+            print("Runtime enabled. Ticks are bounded; run `jarvis runtime run` as a service.")
+            _print(app.runtime.start())
+        elif args.action == "stop":
+            _print(app.runtime.stop(reason=args.reason))
+        elif args.action == "recover":
+            _print(app.runtime.recover())
+        else:
+            import signal
+
+            if not app.runtime.enabled:
+                app.runtime.start()
+            stop = app.runtime._stop
+            def _stop(signum, frame):  # noqa: ANN001 - signal handler signature
+                stop.set()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    signal.signal(sig, _stop)
+                except (ValueError, OSError):
+                    pass
+            print(f"Runtime running every {args.interval}s (Ctrl-C stops). Tick count is persisted.")
+            _print(app.runtime.run_forever(interval=args.interval, max_ticks=args.max_ticks))
+    elif args.command == "notifications":
+        if args.action == "inventory":
+            _print(app.notifications.inventory())
+        elif args.action == "inbox":
+            _print(app.notifications.list(status="queued", limit=args.limit))
+        elif args.action == "history":
+            _print(app.notifications.history(limit=args.limit))
+        elif args.action == "ack":
+            if not args.id:
+                raise SystemExit("Which notification? pass its id")
+            _print(app.notifications.acknowledge(args.id, by="user:cli"))
+        elif args.action == "deliver":
+            _print(app.notifications.deliver_pending())
+        else:
+            _print(app.notifications.list(limit=args.limit, min_priority=args.priority))
+    elif args.command == "monitors":
+        if args.action == "status":
+            _print(app.monitors.configuration())
+        else:
+            if not args.name:
+                raise SystemExit("Which source? pass its name (see `jarvis monitors status`)")
+            try:
+                if args.action == "interval":
+                    _print(app.monitors.set_interval(args.name, args.seconds or 60))
+                else:
+                    _print(app.monitors.set_enabled(args.name, args.action == "enable"))
+            except KeyError:
+                raise SystemExit(f"Unknown source: {args.name}")
+    elif args.command == "attention":
+        if args.action == "show":
+            from .attention import describe_attention
+            _print(describe_attention(app.store))
+        else:
+            changes = {}
+            if args.quiet_hours is not None:
+                if args.quiet_hours.lower() in {"off", "none"}:
+                    changes["quiet_hours"] = None
+                else:
+                    start, _, end = args.quiet_hours.partition("-")
+                    if not start or not end:
+                        raise SystemExit("Use HH:MM-HH:MM or 'off'")
+                    changes["quiet_hours"] = [start, end]
+            if args.interrupt_from:
+                changes["interrupt_from"] = args.interrupt_from
+            if args.hourly_budget is not None:
+                changes["hourly_budget"] = args.hourly_budget
+            if args.voice_channel:
+                changes["voice_channel"] = args.voice_channel == "on"
+            if args.dry_run:
+                changes["dry_run"] = args.dry_run == "on"
+            if not changes:
+                raise SystemExit("Nothing to change: pass --quiet-hours/--interrupt-from/...")
+            _print(app.attention.update(**changes).to_dict())
     elif args.command == "voice":
-        from .voice import TermuxVoice, probe, voice_loop
-        found = probe()
-        if not found.available:
-            raise SystemExit(f"Voice is unavailable: {found.reason}. Text chat still works: `jarvis chat`.")
-        summary = voice_loop(app.ask, TermuxVoice(found), max_turns=args.max_turns)
-        if summary["session_id"]:
-            app.store.state.end_session(summary["session_id"], "user_exit")
-        print(f"Voice session saved ({summary['turns']} turn(s)).")
+        if args.action == "status":
+            _print(app.voice_backends)
+        elif args.action == "say":
+            from .voice_io import VoiceUnavailable, describe_voice, speakable
+
+            tts = next((candidate for candidate in (
+                __import__("jarvis.voice_io", fromlist=["EspeakTTS"]).EspeakTTS(
+                    cache_dir=app.settings.home / "voice_cache"),
+                __import__("jarvis.voice_io", fromlist=["PiperTTS"]).PiperTTS(),
+                __import__("jarvis.voice_io", fromlist=["TermuxTTS"]).TermuxTTS())
+                if candidate.available()[0]), None)
+            if tts is None:
+                raise SystemExit("No local synthesiser is installed (espeak-ng, piper or Termux). "
+                                 "Voice is an interface; text still works.")
+            try:
+                speech = tts.synthesize(speakable(args.text or ""))
+            except VoiceUnavailable as exc:
+                raise SystemExit(f"Synthesis failed: {exc}")
+            _print({"engine": speech.engine, "bytes": speech.bytes_out,
+                    "cached": speech.cached, "path": speech.path})
+        elif args.action == "listen":
+            from .voice_io import VoiceUnavailable
+
+            try:
+                session = app.start_voice_session()
+            except VoiceUnavailable as exc:
+                raise SystemExit(str(exc))
+            try:
+                print(session.run_once())
+            finally:
+                session.close()
+        else:
+            from .voice import TermuxVoice, probe, voice_loop
+            found = probe()
+            if not found.available:
+                raise SystemExit(f"Voice is unavailable: {found.reason}. Text chat still works: `jarvis chat`.")
+            summary = voice_loop(app.ask, TermuxVoice(found), max_turns=args.max_turns)
+            if summary["session_id"]:
+                app.store.state.end_session(summary["session_id"], "user_exit")
+            print(f"Voice session saved ({summary['turns']} turn(s)).")
     elif args.command == "resume":
         print(app.ask("where were we?")["answer"])
     elif args.command == "trace":
@@ -511,7 +686,12 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
                                      "task_id", "goal_id")} for e in store.events.for_cycle(cycle_id)]
         _print({"cycle": cycle, "events": events})
     elif args.command == "events":
-        _print(store.events.recent(args.limit, include_sensitive=args.include_sensitive))
+        if args.stats:
+            _print(app.events_intel.stats())
+        elif args.observations:
+            _print(app.events_intel.observations(limit=args.limit))
+        else:
+            _print(store.events.recent(args.limit, include_sensitive=args.include_sensitive))
     elif args.command == "ops":
         _print(store.operations.list(status=args.status, limit=100))
     elif args.command == "approve":

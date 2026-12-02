@@ -30,3 +30,12 @@ jobs:
       - run: python -m jarvis eval objectives --out /tmp/objectives.json
         env:
           JARVIS_HOME: /tmp/jarvis-ci
+      - run: python -m jarvis eval voice --out /tmp/voice.json
+        env:
+          JARVIS_HOME: /tmp/jarvis-ci
+      - run: python -m jarvis eval monitor --out /tmp/monitor.json
+        env:
+          JARVIS_HOME: /tmp/jarvis-ci
+      - run: python -m jarvis eval runtime-acceptance --out /tmp/runtime-acceptance.json
+        env:
+          JARVIS_HOME: /tmp/jarvis-ci

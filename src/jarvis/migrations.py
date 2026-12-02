@@ -766,6 +766,139 @@ def _migration_10(conn: sqlite3.Connection, ctx: "MigrationContext") -> None:
          '{"to_version":10,"tables":["perception_observations"]}'))
 
 
+MISSION_009 = """
+CREATE TABLE voice_sessions (
+  id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL DEFAULT 'session',
+  status TEXT NOT NULL DEFAULT 'active',
+  capture_kind TEXT NOT NULL DEFAULT '',
+  asr_kind TEXT NOT NULL DEFAULT '',
+  tts_kind TEXT NOT NULL DEFAULT '',
+  audio_retained INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  error TEXT
+);
+CREATE INDEX idx_voice_sessions_started ON voice_sessions(started_at);
+
+CREATE TABLE voice_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT REFERENCES voice_sessions(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  confidence REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'transcribed',
+  interrupted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_voice_turns_session ON voice_turns(session_id);
+"""
+
+
+def _migration_11(conn: sqlite3.Connection, ctx: "MigrationContext") -> None:
+    _run(conn, MISSION_009)
+    conn.execute(
+        "INSERT INTO events(ts, kind, actor, target, decision, payload_json) VALUES (?,?,?,?,?,?)",
+        (to_iso(ctx.clock()), "system.migrated", "system", "schema", "success",
+         '{"to_version":11,"tables":["voice_sessions","voice_turns"]}'))
+
+
+MISSION_010 = """
+CREATE TABLE monitor_sources (
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,                    -- system | project | information | objective | workflow
+  permission TEXT NOT NULL,              -- the scope an operator must grant to poll it
+  enabled INTEGER NOT NULL DEFAULT 1,
+  interval_seconds INTEGER NOT NULL DEFAULT 60,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  last_polled_at TEXT,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE event_observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'low',      -- critical | high | medium | low | silent
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  entity TEXT NOT NULL DEFAULT '',
+  correlation_id TEXT,
+  observed_at TEXT NOT NULL,
+  expires_at TEXT,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'new',        -- new | notified | suppressed | investigated | expired
+  sees INTEGER NOT NULL DEFAULT 1,
+  notification_id TEXT,
+  UNIQUE (source, fingerprint)               -- dedup is a storage guarantee, not a Python check
+);
+CREATE INDEX idx_event_observations_time ON event_observations(observed_at);
+CREATE INDEX idx_event_observations_entity ON event_observations(entity, observed_at);
+
+CREATE TABLE notifications (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  priority TEXT NOT NULL,                -- critical | high | medium | low | silent
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  context_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'queued', -- queued | delivered | acknowledged | suppressed | expired
+  dedupe_key TEXT,
+  observation_id INTEGER,
+  correlation_id TEXT,
+  scheduled_for TEXT,
+  delivered_at TEXT,
+  acknowledged_at TEXT,
+  expires_at TEXT
+);
+CREATE UNIQUE INDEX idx_notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE INDEX idx_notifications_status ON notifications(status, created_at);
+
+CREATE TABLE notification_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | delivered | failed | unsupported
+  attempts INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  delivered_at TEXT
+);
+CREATE INDEX idx_notification_deliveries_notification ON notification_deliveries(notification_id);
+
+CREATE TABLE runtime_ticks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tick_no INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  outcome TEXT NOT NULL DEFAULT 'running',
+  details_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX idx_runtime_ticks_started ON runtime_ticks(started_at);
+
+CREATE TABLE objective_watch (
+  objective_id TEXT PRIMARY KEY REFERENCES objectives(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'watching',  -- watching | escalated | resolved
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  backoff_seconds INTEGER NOT NULL DEFAULT 60,
+  next_check_at TEXT,
+  last_check_at TEXT,
+  note TEXT NOT NULL DEFAULT ''
+);
+"""
+
+
+def _migration_12(conn: sqlite3.Connection, ctx: "MigrationContext") -> None:
+    _run(conn, MISSION_010)
+    conn.execute(
+        "INSERT INTO events(ts, kind, actor, target, decision, payload_json) VALUES (?,?,?,?,?,?)",
+        (to_iso(ctx.clock()), "system.migrated", "system", "schema", "success",
+         '{"to_version":12,"tables":["monitor_sources","event_observations","notifications",'
+         '"notification_deliveries","runtime_ticks","objective_watch"]}'))
+
+
 @dataclass(frozen=True)
 class Migration:
     version: int
@@ -790,6 +923,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(8, "mission-006 research sessions, sources and claims", _migration_8),
     Migration(9, "mission-007 computer sessions and actions", _migration_9),
     Migration(10, "mission-008 perception observations", _migration_10),
+    Migration(11, "mission-009 voice sessions and turns", _migration_11),
+    Migration(12, "mission-010 runtime, monitoring, events, notifications", _migration_12),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 

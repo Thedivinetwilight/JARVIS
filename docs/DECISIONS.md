@@ -576,3 +576,44 @@ decision and reasons · trade-offs · migration · tests · revisit when.
   an engine is installed and measured.
 - **Consequences:** `jarvis eval vision` labels every simulated scenario; `MISSION_008.md` states
   the OCR accuracy is UNVERIFIED. See `docs/MISSION-008.md`, `tests/test_vision.py`.
+
+## ADR-0036 — Voice is an adapter layer, never a second assistant
+- **Question:** should voice have its own conversation state, memory or permission path?
+- **Evidence:** every duplicate intelligence path in this codebase has had to be re-secured and
+  re-tested; a voice-only path would bypass the pipeline's verification and the operation approval
+  model. No microphone, speech model or synthesiser exists in this environment, so the useful thing
+  to verify is the integration and the refusal behaviour, not a demo.
+- **Decision:** capture, VAD, ASR and TTS are replaceable adapters at the edge. A turn calls
+  `app.think(text, channel="voice")`; the answer is spoken from the real answer (`speakable`). Audio
+  is not persisted by default. Every engine probes availability and reports a reason.
+- **Trade-offs:** no wake-word audio detection (prefix matching on transcript only), no streaming
+  audio pipeline, and no recognition accuracy claim.
+- **Consequences:** `eval voice` is 14/14 with 3 real and 11 clearly simulated scenarios;
+  `docs/MISSION-009.md` records the hardware limits.
+
+## ADR-0037 — Proactivity is a permissioned service with a bounded tick
+- **Question:** how does JARVIS stay aware without a loop that thinks continuously?
+- **Evidence:** a model call per tick is both expensive and non-deterministic; an unmonitored loop is
+  untestable. SQLite is already the source of truth for schedules and objectives, and leases already
+  prevent double actors.
+- **Decision:** one runtime daemon with bounded tick phases (scheduler, monitors, notifications,
+  objective watch), an `EventPipeline` of sixteen deterministic steps, an attention policy that
+  rations interruption, and a persisted kill switch. Sources are opt-in and scoped. Model access is
+  only through escalated bounded objectives, capped at six per hour.
+- **Trade-offs:** polling instead of push; correlation is by entity and time window, not causal; a
+  second daemon is a no-op rather than a worker.
+- **Consequences:** `eval monitor` is 18/18 (all real); acceptance C–G and I cover recovery,
+  monitoring, deadlines, restart, notification intelligence and security.
+
+## ADR-0038 — Delivery is at-least-once, and only real channels are named
+- **Question:** what may the system claim about notifications?
+- **Evidence:** exactly-once requires transactional coordination with external channels that do not
+  exist here (`notify-send` and Termux are absent, and a local synthesiser is absent). Claiming a
+  channel that is not installed would be a fabrication; claiming exactly-once after a crash would be
+  false.
+- **Decision:** persist the notification first, deliver from the row, record a delivery row per
+  attempt with `delivered`/`failed`/`unsupported`, and state **at-least-once** everywhere. The local
+  inbox is a real destination and always available; external channels are probed.
+- **Trade-offs:** a crash can repeat a notification; there is no external delivery on this machine.
+- **Consequences:** eval `channels/delivery` and acceptance G assert the honest labels;
+  `docs/REPORT-009-010.md` §26 repeats that exactly-once is not claimed.

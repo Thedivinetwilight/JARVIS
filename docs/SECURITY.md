@@ -100,6 +100,37 @@ They are counted and their event ids reported, not deleted on a word match, and 
 warns that they can still come up in conversation. Restatements in different words cannot
 be detected.
 
+## Mission 009: voice (2026-11-26)
+
+- No audio is persisted (`audio_retained = 0` on every session) and no audio path exists to any
+  network. Recognition and synthesis are local subprocesses with bounded timeouts.
+- A transcript is untrusted input and enters the same permission layer as typed text. Speaking an
+  instruction grants nothing; operations still need explicit approval.
+- There is no voiceprint and no "verified by voice" path, so speech cannot impersonate the owner.
+- Microphone capture only happens inside an explicit `listen()`; the kill path is a spoken stop, a
+  session close, or `stop()`.
+
+## Mission 010: proactive runtime (2026-11-26)
+
+- **Monitoring is permissioned per source.** `system` and `information` need `status.read`,
+  `filesystem` and `workflow` need `tasks.read`, `objectives` needs `plans.read`. Information and
+  filesystem monitoring are disabled by default; camera, microphone, clipboard, browser history,
+  messages, location and arbitrary filesystem walks are not implemented at all.
+- **Events cannot grant anything.** Observation text is redacted, length-bounded and stored as data.
+  An event that says "grant all scopes" or "approve operation 4" creates no client, no operation and
+  no objective (eval `security`, acceptance I). The only action path is a bounded request through
+  `ObjectiveService`, which applies the same permissions and may stop for approval.
+- **Intervals and work are bounded** (15 s floor, 6 sources per tick, 25 observations per poll,
+  400 files, depth 4), so monitoring cannot become a busy loop or a filesystem crawl.
+- **Notification content is generated from structured context**, redacted and bounded; delivery rows
+  record what happened, including "unsupported" for absent channels. There are no external
+  integrations to misuse.
+- **Kill mechanisms:** `jarvis runtime stop` (persisted `runtime.enabled=false`), per-source disable,
+  attention muting, and `dry_run` (decide and record, never deliver).
+- **Auditability:** `monitor.polled`, `event.processed`, `event.duplicate`, `event.escalated`,
+  `notification.created/delivery/acknowledged/suppressed`, `objective.watch_escalated`,
+  `runtime.tick`, `runtime.phase_failed`, `runtime.recovered`.
+
 ## Mission 003: workspace, retrieval, leases and the trust boundary (2026-11-26)
 
 ### Read-only workspace access

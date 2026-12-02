@@ -22,6 +22,10 @@ effective configuration with secrets shown only as `set`/`unset`.
 | `JARVIS_COMPUTER_PROGRAMS` | `python3,echo,date,ls,cat,pwd,git` | comma-separated **bare program names** that `computer.launch` may run (argv-only, no shell, workspace cwd). Destructive/financial/communications/credential programs are refused even if listed. |
 | `JARVIS_SCHEDULER_INTERVAL` | `15` | seconds between scheduler ticks in `jarvis serve`, 0–3600; `0` disables the background loop (ticks then only happen via `jarvis schedule tick` or `POST /v1/schedules/tick`) |
 | `JARVIS_PRINCIPAL_NAME` | `Sivaram` | the person JARVIS serves (charter, prompts) |
+| *Voice* | — | no new variables: engines are probed (`arecord`, `whisper`, `vosk`, `espeak-ng`, `piper`, Termux). The synthesis cache lives in `<JARVIS_HOME>/voice_cache`. |
+| *Runtime* | — | no new variables: the runtime is controlled by `jarvis runtime start|stop|tick|recover|run --interval`, `POST /v1/runtime/*`, and the persisted kill switch `runtime.enabled`. |
+| *Attention* | quiet 22:30–07:00, interrupt from `high`, budget 12 points/h, cap 8 notifications/h, voice channel off, dry-run off | edited with `jarvis attention set --quiet-hours … --interrupt-from … --hourly-budget … --voice-channel on|off --dry-run on|off` or `POST /v1/attention`; stored in `state_kv` under `attention.preferences` |
+| *Monitors* | `system`, `objectives`, `workflow` enabled; `filesystem`, `information` disabled | `jarvis monitors status|enable NAME|disable NAME|interval NAME SECONDS` or `POST /v1/monitors`; intervals are clamped to 15–86 400 s |
 | `JARVIS_NETWORK_ENABLED` | `false` | required for any non-loopback provider |
 | `JARVIS_PROVIDER` | `auto` | `auto` · `none` · `gemini` · `openai_compatible`; `auto` = Gemini if key (+network) else OpenAI-compatible if base URL set |
 | `JARVIS_PROVIDER_TIMEOUT` | `30` | seconds, 0.1–600 |

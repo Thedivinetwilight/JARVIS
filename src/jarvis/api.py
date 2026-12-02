@@ -80,6 +80,14 @@ _GET_SCOPES: dict[str, str] = {
     "/v1/computer/env": manifests.SCOPE_STATUS_READ,
     "/v1/vision/observations": manifests.SCOPE_STATUS_READ,
     "/v1/vision/backends": manifests.SCOPE_STATUS_READ,
+    "/v1/voice/status": manifests.SCOPE_STATUS_READ,
+    "/v1/runtime/status": manifests.SCOPE_STATUS_READ,
+    "/v1/monitors": manifests.SCOPE_STATUS_READ,
+    "/v1/attention": manifests.SCOPE_STATUS_READ,
+    "/v1/events/observations": manifests.SCOPE_AUDIT_READ,
+    "/v1/events/stats": manifests.SCOPE_AUDIT_READ,
+    "/v1/notifications": manifests.SCOPE_REMINDERS_READ,
+    "/v1/notifications/inventory": manifests.SCOPE_REMINDERS_READ,
     "/v1/computer/sessions": manifests.SCOPE_STATUS_READ,
 }
 
@@ -95,6 +103,7 @@ _GET_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"/v1/research/[A-Za-z0-9_-]{1,80}", manifests.SCOPE_STATUS_READ),
     (r"/v1/computer/sessions/[A-Za-z0-9_-]{1,80}", manifests.SCOPE_STATUS_READ),
     (r"/v1/vision/observations/[A-Za-z0-9_-]{1,80}", manifests.SCOPE_STATUS_READ),
+    (r"/v1/notifications/[A-Za-z0-9_-]{1,80}", manifests.SCOPE_REMINDERS_READ),
 )
 
 _POST_SCOPES: dict[str, str] = {
@@ -112,6 +121,13 @@ _POST_SCOPES: dict[str, str] = {
     "/v1/research": manifests.SCOPE_CONVERSE,
     "/v1/computer/run": manifests.SCOPE_PLANS_WRITE,
     "/v1/vision/ocr": manifests.SCOPE_MEMORY_WRITE,
+    "/v1/voice/speak": manifests.SCOPE_CONVERSE,
+    "/v1/runtime/tick": manifests.SCOPE_PLANS_WRITE,
+    "/v1/runtime/start": manifests.SCOPE_PLANS_WRITE,
+    "/v1/runtime/stop": manifests.SCOPE_PLANS_WRITE,
+    "/v1/monitors": manifests.SCOPE_PLANS_WRITE,
+    "/v1/attention": manifests.SCOPE_PLANS_WRITE,
+    "/v1/notifications/deliver": manifests.SCOPE_REMINDERS_WRITE,
 }
 
 _POST_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -122,6 +138,7 @@ _POST_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"/v1/schedules/[A-Za-z0-9_]{1,80}/(pause|resume|cancel|run-now)", manifests.SCOPE_PLANS_WRITE),
     (r"/v1/audio/sessions/[A-Za-z0-9_]{1,80}/(audio|end)", manifests.SCOPE_AUDIO_CAPTURE),
     (r"/v1/clients/[A-Za-z0-9_]{1,80}/revoke", manifests.SCOPE_CLIENTS_REVOKE),
+    (r"/v1/notifications/[A-Za-z0-9_-]{1,80}/ack", manifests.SCOPE_REMINDERS_WRITE),
 )
 
 
@@ -369,6 +386,36 @@ def make_handler(app: "Jarvis", *, token: str):
                         project_id=int(project) if project else None))
                 if path == "/v1/memory/stats":
                     return self._send(200, app.recall.stats())
+                if path == "/v1/runtime/status":
+                    return self._send(200, app.runtime.status())
+                if path == "/v1/monitors":
+                    return self._send(200, app.monitors.configuration())
+                if path == "/v1/attention":
+                    from .attention import describe_attention
+
+                    return self._send(200, describe_attention(app.store))
+                if path == "/v1/events/observations":
+                    limit = int((query.get("limit") or ["50"])[0])
+                    return self._send(200, app.events_intel.observations(
+                        limit=limit, entity=(query.get("entity") or [None])[0],
+                        status=(query.get("status") or [None])[0]))
+                if path == "/v1/events/stats":
+                    return self._send(200, app.events_intel.stats())
+                if path == "/v1/notifications":
+                    limit = int((query.get("limit") or ["50"])[0])
+                    return self._send(200, app.notifications.list(
+                        status=(query.get("status") or [None])[0], limit=limit,
+                        min_priority=(query.get("priority") or [None])[0]))
+                if path == "/v1/notifications/inventory":
+                    return self._send(200, app.notifications.inventory())
+                match = re.fullmatch(r"/v1/notifications/([A-Za-z0-9_-]{1,80})", path)
+                if match:
+                    item = app.notifications.get(match.group(1))
+                    if item is None:
+                        return self._send(404, {"error": "notification_not_found"})
+                    return self._send(200, item)
+                if path == "/v1/voice/status":
+                    return self._send(200, app.voice_backends)
                 if path == "/v1/vision/backends":
                     return self._send(200, app.perception.backends())
                 if path == "/v1/vision/observations":
@@ -473,10 +520,14 @@ def make_handler(app: "Jarvis", *, token: str):
                      "/v1/clients/pairing", "/v1/objectives", "/v1/schedules",
                      "/v1/schedules/tick", "/v1/pipeline", "/v1/memory/consolidate",
                      "/v1/memory/forget", "/v1/research", "/v1/computer/run",
-                     "/v1/vision/ocr"}
+                     "/v1/vision/ocr", "/v1/voice/speak", "/v1/runtime/tick",
+                     "/v1/runtime/start", "/v1/runtime/stop", "/v1/monitors",
+                     "/v1/attention", "/v1/notifications/deliver"}
+            notification_ack = re.fullmatch(
+                r"/v1/notifications/([A-Za-z0-9_-]{1,80})/ack", path)
             if path not in known and not approve and not ack_rem and not exec_plan \
                     and not audio_end and not audio_chunk and not revoke and not objective_action \
-                    and not schedule_action:
+                    and not schedule_action and not notification_ack:
                 return self._send(404, {"error": "not_found"})
             data = self._read_json()
             if data is None:
@@ -556,6 +607,62 @@ def make_handler(app: "Jarvis", *, token: str):
                         return self._send(404, {"error": "schedule_not_found",
                                                  "detail": redact_text(str(exc))[:200]})
                     return self._send(200, schedule.to_dict())
+                if notification_ack:
+                    try:
+                        return self._send(200, app.notifications.acknowledge(
+                            notification_ack.group(1), by="user:api"))
+                    except KeyError:
+                        return self._send(404, {"error": "notification_not_found"})
+                if path == "/v1/notifications/deliver":
+                    return self._send(200, app.notifications.deliver_pending())
+                if path == "/v1/runtime/tick":
+                    return self._send(200, app.runtime.tick())
+                if path == "/v1/runtime/start":
+                    return self._send(200, app.runtime.start())
+                if path == "/v1/runtime/stop":
+                    return self._send(200, app.runtime.stop(reason="api request"))
+                if path == "/v1/monitors":
+                    if not isinstance(data, dict) or not str(data.get("name") or "").strip():
+                        return self._send(400, {"error": "name_required"})
+                    name = str(data["name"])[:60]
+                    try:
+                        if data.get("interval_seconds") is not None:
+                            return self._send(200, app.monitors.set_interval(
+                                name, int(data["interval_seconds"])))
+                        return self._send(200, app.monitors.set_enabled(
+                            name, bool(data.get("enabled", True))))
+                    except KeyError:
+                        return self._send(404, {"error": "monitor_not_found"})
+                if path == "/v1/attention":
+                    if not isinstance(data, dict):
+                        return self._send(400, {"error": "invalid_body"})
+                    changes = {k: v for k, v in data.items() if k in {
+                        "quiet_hours", "interrupt_from", "hourly_budget", "voice_channel",
+                        "dry_run", "muted_kinds", "muted_sources", "batch_window_seconds"}}
+                    if not changes:
+                        return self._send(400, {"error": "nothing_to_change"})
+                    try:
+                        return self._send(200, app.attention.update(**changes).to_dict())
+                    except ValueError as exc:
+                        return self._send(422, {"error": "invalid_preference",
+                                                "detail": redact_text(str(exc))[:200]})
+                if path == "/v1/voice/speak":
+                    if not isinstance(data, dict) or not str(data.get("text") or "").strip():
+                        return self._send(400, {"error": "text_required"})
+                    from .voice_io import EspeakTTS, PiperTTS, TermuxTTS, VoiceUnavailable, speakable
+
+                    tts = next((candidate for candidate in (
+                        EspeakTTS(cache_dir=app.settings.home / "voice_cache"), PiperTTS(),
+                        TermuxTTS()) if candidate.available()[0]), None)
+                    if tts is None:
+                        return self._send(422, {"error": "no_local_synthesiser",
+                                                "detail": "install espeak-ng, piper or Termux:API"})
+                    try:
+                        speech = tts.synthesize(speakable(str(data["text"])[:800]))
+                    except VoiceUnavailable as exc:
+                        return self._send(422, {"error": "synthesis_failed",
+                                                "detail": redact_text(str(exc))[:300]})
+                    return self._send(201, speech.as_dict())
                 if path == "/v1/vision/ocr":
                     if not isinstance(data, dict) or not str(data.get("path") or "").strip():
                         return self._send(400, {"error": "path_required"})

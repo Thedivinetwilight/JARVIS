@@ -41,6 +41,13 @@ from .web import WebPolicy
 from .web import WebFetcher
 from .computer import ComputerService
 from .perception import PerceptionService
+from .voice_io import (ArecordInput, EspeakTTS, PiperTTS, TermuxInput, TermuxTTS, VoskASR,
+                       VoiceSession, VoiceUnavailable, WhisperCliASR, describe_voice)
+from .attention import AttentionPolicy
+from .events_intel import EventPipeline
+from .monitor import MonitorRegistry
+from .notifications import NotificationService, default_channels
+from .runtime import Runtime
 from .workspace import Workspace, describe as describe_workspace, load_roots
 
 _log = get_logger("jarvis.core")
@@ -95,6 +102,8 @@ class Jarvis:
         # Mission 008: perception over workspace images (metadata real; OCR only when a local
         # engine exists; no vision model is invented).
         self.perception = PerceptionService(self.store, self.workspace_intel)
+        # Mission 009: voice is an interface to this same instance -- no second intelligence.
+        self.voice_backends = describe_voice(self.settings)
         self.tools = ToolRegistry(self.store, self.settings.workspace, self.policy,
                                   computer=self.computer, perception=self.perception,
                                   runtime_id=self.runtime_id, reminders=self.reminders,
@@ -133,6 +142,20 @@ class Jarvis:
                                           workspace=self.workspace_intel, settings=self.settings,
                                           recall=self.recall, research=self.research)
         self.context_assembler = self.pipeline.assembler
+        # Mission 010: proactive intelligence. Attention decides what is worth interrupting for,
+        # notifications persist before they are delivered, monitors are opt-in per source, and
+        # the runtime is a separate daemon that ticks without the interface.
+        self.attention = AttentionPolicy(self.store)
+        self.notifications = NotificationService(
+            self.store, policy=self.attention,
+            channels=default_channels(tts=self._local_tts()))
+        self.monitors = MonitorRegistry(self.store)
+        self.events_intel = EventPipeline(self.store, attention=self.attention,
+                                          notifications=self.notifications, app=self,
+                                          settings=self.settings)
+        self.runtime = Runtime(self.store, settings=self.settings, scheduler=self.scheduler,
+                               app=self, monitors=self.monitors, attention=self.attention,
+                               notifications=self.notifications, pipeline=self.events_intel)
         self._closed = False
         _log_info(_log, "JARVIS started", runtime_id=self.runtime_id, version=__version__,
                   schema_version=self.store.schema_version)
@@ -206,6 +229,31 @@ class Jarvis:
     def capabilities(self) -> dict[str, Any]:
         return capability_report(registry=self.tools, store=self.store, policy=self.policy, provider=self.provider,
                                  settings=self.settings)
+
+    def _local_tts(self):
+        """The best available local synthesiser, or None. Used only by explicit voice output."""
+        return next((candidate for candidate in (
+            EspeakTTS(cache_dir=self.settings.home / "voice_cache"), PiperTTS(), TermuxTTS())
+            if candidate.available()[0]), None)
+
+    def tick(self, **kwargs: Any) -> dict[str, Any]:
+        """Run one bounded proactive tick (the daemon calls the same method)."""
+        return self.runtime.tick(**kwargs)
+
+    def start_voice_session(self, *, audio=None, asr=None, tts=None, retain_audio: bool = False,
+                            **kwargs: Any) -> VoiceSession:
+        """Create a voice session over this runtime. Absent hardware is reported, not faked."""
+        audio = audio or next((b for b in (ArecordInput(), TermuxInput()) if b.available()[0]),
+                              None)
+        asr = asr or next((b for b in (WhisperCliASR(), VoskASR()) if b.available()[0]), None)
+        tts = tts or next((b for b in (EspeakTTS(cache_dir=self.settings.home / "voice_cache"),
+                                       PiperTTS(), TermuxTTS()) if b.available()[0]), None)
+        if audio is None or asr is None or tts is None:
+            missing = [name for name, value in (("microphone", audio), ("recognition", asr),
+                                                ("synthesis", tts)) if value is None]
+            raise VoiceUnavailable("voice is unavailable: " + ", ".join(missing) + " not found")
+        return VoiceSession(self.store, self, audio=audio, asr=asr, tts=tts,
+                            retain_audio=retain_audio, **kwargs)
 
     def state(self) -> dict[str, Any]:
         """Operational visibility: what JARVIS is doing and why (no private content)."""
