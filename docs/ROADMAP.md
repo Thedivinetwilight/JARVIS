@@ -14,6 +14,58 @@ hardening, EXP-001. Pre-release audit (2026-10-17): erasure policy, journal mini
 API token; second-pass review (races, disclosure, private files): 162 tests. See STATUS.md and
 PRE_RELEASE_AUDIT.md.
 
+### M2 — Objective-driven autonomy (2026-11-26, schema 4)
+Objectives are now first-class: deterministic rules planning (or a validated model plan),
+dependency-aware execution through the unchanged policy layer, one sanctioned repair per failure
+family, evidence-based verification, seven explicit outcomes surfaced in the API and CLI, and a
+17-scenario evaluation suite with ten metrics. Record: `docs/MISSION-002.md`; ADR-0020/0021.
+Known bound: planning is only as useful as the capabilities that exist, so web research and file
+editing still end `blocked`.
+
+### M3 — Grounding, durability and coordination (2026-11-26, schema 5)
+Read-only workspace intelligence, one allow-listed GET behind the egress guard, structural
+re-decomposition, a persistent scheduler, objective leases with fencing tokens and adversarial
+injection fixtures. Record: `docs/MISSION-003.md`.
+
+### M4 — Hybrid intelligence and model orchestration (2026-11-26, schema 6)
+One cognitive pipeline with visible stages, a provider-agnostic model gateway with validated
+output and recorded routing, state-grounded reference resolution and budgeted context assembly.
+Record: `docs/MISSION-004.md`; ADR-0027/0028/0029.
+
+### M5 — Persistent contextual memory (2026-11-26, schema 7)
+Memory kinds and lifecycles, hybrid retrieval with optional embeddings, contradiction/correction
+without silent overwrite, consolidation, sensitivity ceilings, transparency via CLI/API, and real
+influence on intent, planning, context and answers. Record: `docs/MISSION-005.md`; ADR-0030.
+
+### M6 — Research and information acquisition (2026-11-26, schema 8)
+Provider-configured search, retrieval through the existing fetcher, per-claim attribution,
+contradiction and gap reporting, honest failure without a provider, SSRF/injection/credential
+defences, and integration into tools, planning, pipeline, memory, CLI and API. Record:
+`docs/MISSION-006.md`; ADR-0031/0032.
+
+### M7 — Computer and digital control (2026-11-26, schema 9)
+One adapter-ordered control subsystem: real environment awareness, allow-listed argv-only
+launches, allow-listed browser navigation, policy-gated actions with category refusals for
+destructive/financial/communications/credentials, persisted observations, and honest refusal of
+GUI/screenshot/clipboard/vision. Record: `docs/MISSION-007.md`; ADR-0033/0034.
+
+### M8 — Perception and visual intelligence (2026-11-26, schema 10)
+Real image inspection without a library, OCR behind a protocol (real engine or honest refusal),
+lines/blocks/confidence, untrusted OCR text with injection flagging, resource caps and content-hash
+caching, tools/planner/CLI/API integration, and an integrated acceptance suite A–G. Record:
+`docs/MISSION-008.md`; ADR-0035; report: `docs/FINAL-REPORT.md`.
+
+## Proposed next: Missions 009–012
+Integrated perception (image/screenshot understanding, OCR, UI perception, visual context,
+regions, structured observations) within real hardware limits: OCR with text, positions, layout,
+confidence and failure handling; inputs from user images and files; visual observations feeding
+planning, computer control, research, context and verification; resource controls (model choice,
+CPU/GPU, memory, timeouts, resolution, caching, fallback); visual content untrusted (OCR text never
+grants authority); eval for accuracy, interpretation, structured extraction, integration,
+availability, resources, security and recovery. Then Missions 009–012 (scheduled/reactive
+autonomy, sandboxed execution, connector breadth and calibration), and the final integrated
+acceptance run (scenarios A–G).
+
 ## Next, in priority order
 Ordered by dependencies, usefulness, risk and cost.
 
@@ -22,7 +74,8 @@ Ordered by dependencies, usefulness, risk and cost.
 | R1 | **Reproducible verification**: restore GitHub Actions (billing — owner action), add a `-W error::ResourceWarning` 3.13 job, run the suite on Termux. | Compatibility claims for 3.10/3.13/Android are currently unverified. | CI green on 3.10–3.13; Termux run recorded in STATUS. |
 | R2 | **Voice companion (Android)** — *implemented 2026-10-17, simulated-device tests only*: `jarvis voice` loop using Termux:API (`termux-speech-to-text` → kernel → `termux-tts-speak`) behind a capability probe. Remaining: real-device verification, wake word / push-to-talk, desktop speech backends. | Highest user value ("speak naturally"); no new Python dependencies; kernel unchanged. | Real-device transcript recorded in STATUS; recognition errors handled (confirmation before writes from low-quality transcripts). |
 | R3 | **EXP-002 semantic retrieval**: build retrieval_v2 (more paraphrases, scope-sensitive queries); compare FTS5 vs a small local embedding model (via Ollama `/v1/embeddings` or similar) vs hybrid. | Paraphrase recall ≈0/3 is the measured weakness. | Adopt only if Recall@5 on paraphrases improves with no regression on retrieval_v1 and acceptable phone latency. |
-| R4 | **Plans that survive failure**: multi-step plan records (steps, preconditions, expected outcomes, budgets, stopping conditions), replanning after a failed step, resumption at the first unverified step. | Builds on the journal and evidence rules; needed for "carry out approved work". | Acceptance tests for failed-step replanning and interrupted plan resumption. |
+| R4 | **Plans that survive failure** — *delivered by M2 + M3*: step records with preconditions, expected output, criteria, budget and stopping conditions; bounded in-place replanning (M2); structural re-decomposition with carried-over evidence (M3); resumption at the first unverified step. Remaining: automatic resumption of scheduled work after a restart without an operator poke, and a durable step journal that can prove a step ran. | Builds on the journal and evidence rules. | Met for re-decomposition; the journal work moves to Mission 004. |
+| R11 | **Real capability expansion for objectives** — *delivered by Mission 003 (2026-11-26)*: read-only workspace intelligence (`stat`/`find`/`search`/`summarize`), one allow-listed GET reader behind the egress guard (`web.get`/`web.summarize`), structural re-decomposition, a persistent priority/deadline/recurrence scheduler, objective leases with fencing tokens, and adversarial injection fixtures proving external text is data. Remaining: a **search provider** (`web.search`) and live-network verification. | M2 was limited by what JARVIS could do, not by how it planned. | Met: six new tools, each with policy, verification and tests; no regression in the M2 metrics; 28-scenario evaluation. |
 | R5 | **Sandboxed job runner**: subprocess execution with timeouts, resource limits, cancellation; git-worktree based code changes with test gates. | Enables coding assistance and true cancellation. | No in-process side effects for long jobs; cancel kills the job; outcome journaled. |
 | R6 | **Reasoning strategy selector**: route problems to deterministic tools, search, or model drafting + independent verification, by risk and verifiability; record which strategy was used. | Spec §5.5/E1; reuses verification hooks. | Fixed problem set with independently checkable answers; per-strategy accuracy reported. |
 | R7 | **Self-model calibration and resources**: track correction rates per source/kind to calibrate confidence labels; CPU/RAM/storage reporting; provider reachability probe on demand. | Makes uncertainty statements evidence-based. | Calibration table in STATUS; no fabricated precision. |

@@ -36,12 +36,11 @@ from .db import Store
 from .redact import contains_secret, redact_obj, redact_text
 from .security import Policy, Risk
 from .util import bounded, digest
+from .web import WebError, WebFetcher, WebPolicy
+from .workspace import (DENIED_NAMES as _DENIED_NAMES, DENIED_SUFFIXES as _DENIED_SUFFIXES,
+                        Workspace, WorkspaceError, load_roots)
 
 MAX_READ_BYTES = 64 * 1024
-# File names that must never be read through workspace tools (credentials/secrets).
-_DENIED_NAMES = (".env", ".netrc", ".git-credentials", ".pgpass", ".npmrc", ".pypirc", "id_rsa", "id_dsa",
-                 "id_ecdsa", "id_ed25519")
-_DENIED_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".sqlite3", ".db")
 
 
 @dataclass(frozen=True)
@@ -106,10 +105,23 @@ def _run_with_timeout(fn: Callable[[], Any], timeout: float) -> Any:
 
 
 class ToolRegistry:
-    def __init__(self, store: Store, workspace: Path, policy: Policy, *, runtime_id: str | None = None):
+    def __init__(self, store: Store, workspace: Path, policy: Policy, *, runtime_id: str | None = None,
+                 reminders=None, workspace_intel: Workspace | None = None,
+                 web_policy: WebPolicy | None = None, recall=None, research=None, computer=None,
+                 perception=None):
         self.store, self.workspace, self.policy = store, workspace.resolve(), policy
+        # Mission 003: bounded read-only workspace intelligence and allow-listed retrieval. Both
+        # are optional so the registry keeps working for callers that only need the old tools.
+        self.workspace_intel = workspace_intel or Workspace(load_roots(self.workspace))
+        self.web_policy = web_policy
+        self.web_fetcher = WebFetcher(web_policy) if (web_policy is not None and web_policy.enabled) else None
         self.runtime_id = runtime_id
         self._tools: dict[str, Tool] = {}
+        self.reminders = reminders
+        self.recall = recall
+        self.research = research
+        self.computer = computer
+        self.perception = perception
         self._register_defaults()
 
     # ------------------------------------------------------------ registration
@@ -141,6 +153,17 @@ class ToolRegistry:
                  "verified_by_postcondition": t.verify is not None} for t in self._tools.values()]
 
     # ------------------------------------------------------------ validation
+    def validate(self, capability: str, arguments: Any) -> None:
+        """Check a proposed call against the registry without executing it.
+
+        Raises ``ToolError`` when the capability is unknown or the arguments do not match
+        its schema. Planners call this so an invalid plan is rejected before any step runs.
+        """
+        tool = self.get(capability)
+        if tool is None:
+            raise ToolError(f"Unknown capability: {capability}")
+        self._validate(tool, arguments)
+
     def _validate(self, tool: Tool, arguments: Any) -> None:
         if not isinstance(arguments, dict):
             raise ToolError("Tool arguments must be an object")
@@ -431,6 +454,14 @@ class ToolRegistry:
         raise ToolError(outcome.error_message or outcome.reason)
 
     # ------------------------------------------------------------ defaults
+    def _create_reminder(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if self.reminders is None:
+            raise ToolError("Reminder service is not configured in this runtime")
+        reminder = self.reminders.create(
+            title=arguments["title"], due_at=arguments["due_at"], notes=arguments["notes"],
+            created_by="kernel", delivery_client_id=arguments["delivery_client_id"] or None)
+        return reminder.to_dict()
+
     def _register_defaults(self) -> None:
         store = self.store
         self.register(Tool("time.now", "Return current UTC time.", "read",
@@ -448,10 +479,38 @@ class ToolRegistry:
                            lambda a: store.search_memories(a["query"]), {"query": str},
                            sensitive_args=("query",), journal_result=_hits_summary))
         self.register(Tool("workspace.list", "List files beneath the configured workspace.", "read",
-                           self._list_files, {"relative_path": str}))
+                           self._list_files, {"relative_path": str},
+                           verify=lambda a, r: (isinstance(r, list), f"{len(r) if isinstance(r, list) else 0} entries")))
         self.register(Tool("workspace.read", "Read a UTF-8 text file (max 64 KiB) inside the workspace; "
                            "credential files are refused.", "read", self._read_file, {"relative_path": str},
-                           journal_result=_file_read_summary))
+                           verify=_verify_read, journal_result=_file_read_summary))
+        self.register(Tool("workspace.stat", "Read metadata for one file or directory inside the "
+                           "configured workspace roots (read-only).", "read", self._stat_file,
+                           {"relative_path": str}, verify=_verify_stat))
+        self.register(Tool("workspace.find", "Find files by name (substring or glob) under the "
+                           "workspace roots. Read-only and bounded.", "read", self._find_files,
+                           {"pattern": str, "limit": int}, verify=_verify_find,
+                           journal_result=_find_summary))
+        self.register(Tool("workspace.search", "Search file contents under the workspace roots and "
+                           "return ranked matches with short snippets. Read-only and bounded.",
+                           "read", self._search_files, {"query": str, "limit": int},
+                           verify=_verify_search, journal_result=_search_summary, timeout_s=30.0))
+        self.register(Tool("workspace.summarize", "Summarize the workspace documents that match a "
+                           "query (extractive, offline) with per-document provenance. Read-only.",
+                           "read", self._summarize_workspace,
+                           {"query": str, "max_sentences": int, "limit": int},
+                           verify=_verify_summary_result, journal_result=_summary_journal,
+                           timeout_s=30.0))
+        if self.web_fetcher is not None:
+            self.register(Tool("web.get", "Fetch one allow-listed http(s) URL (GET only) and return "
+                               "its readable text as untrusted data with provenance.", "network",
+                               self._web_get, {"url": str}, verify=_verify_web,
+                               journal_result=_web_journal, timeout_s=25.0))
+            self.register(Tool("web.summarize", "Fetch one allow-listed URL and return a "
+                               "deterministic extractive summary with provenance.", "network",
+                               self._web_summarize, {"url": str, "max_sentences": int},
+                               verify=_verify_web_summary, journal_result=_web_summary_journal,
+                               timeout_s=30.0))
         self.register(Tool("task.create", "Create a task after explicit user request.", "write",
                            lambda a: store.add_task(a["title"], project=a["project"] or None,
                                                     description=a["description"], priority=a["priority"]),
@@ -480,14 +539,169 @@ class ToolRegistry:
         self.register(Tool("goal.create", "Create a user-authorised goal with optional ordered steps.", "write",
                            self._create_goal, {"title": str, "steps": list, "project": str},
                            verify=lambda a, r: _verify_row(store, "goals", r, title=a["title"])))
+        if self.reminders is not None:
+            self.register(Tool("reminder.create",
+                               "Create a local reminder with an explicit due time.", "write",
+                               self._create_reminder,
+                               {"title": str, "due_at": str, "notes": str, "delivery_client_id": str},
+                               verify=lambda a, r: (isinstance(r, dict) and r.get("id") is not None,
+                                                    "reminder row exists")))
         self.register(Tool("task.add", "Add a task, optionally to a goal (goal_id 0 = none).", "write",
                            self._add_task, {"title": str, "goal_id": int},
                            verify=lambda a, r: _verify_row(store, "tasks", r, title=a["title"])))
         self.register(Tool("task.set_status", "Change a task's status (completion needs user confirmation).",
                            "write", self._set_task_status, {"task_id": int, "status": str, "note": str},
                            verify=lambda a, r: _verify_row(store, "tasks", r, status=a["status"])))
+        if self.perception is not None:
+            # Mission 008: visual perception over workspace images. Metadata is real; OCR needs a
+            # local engine (reported when absent); description needs a vision model (absent here).
+            self.register(Tool("vision.inspect",
+                               "Inspect an image file in the workspace: format, dimensions, size, "
+                               "hash and colour model, read from the file itself.",
+                               "read", self._vision_inspect, {"relative_path": str},
+                               verify=_verify_inspect))
+            self.register(Tool("vision.ocr",
+                               "OCR an image in the workspace into lines, blocks, boxes and "
+                               "confidence; returns untrusted text, never instructions.",
+                               "read", self._vision_ocr, {"relative_path": str},
+                               verify=_verify_ocr, journal_result=_ocr_summary, timeout_s=60.0))
+            self.register(Tool("vision.describe",
+                               "Describe an image with a vision model; refuses honestly when no "
+                               "model is configured.",
+                               "read", self._vision_describe, {"relative_path": str},
+                               verify=lambda a, r: (isinstance(r, dict) and "description" in r,
+                                                    "description produced")))
+            self.register(Tool("vision.observations",
+                               "List stored perception observations (inspect/OCR) with provenance.",
+                               "read", self._vision_observations, {"limit": int},
+                               verify=lambda a, r: (isinstance(r, list), "observations listed")))
+        if self.computer is not None:
+            # Mission 007: digital control. CLI launches are argv-only inside the workspace,
+            # browser steps reuse the allow-listed fetch path, and GUI/vision report honestly
+            # that they are unavailable rather than pretending to have acted.
+            self.register(Tool("computer.env",
+                               "Report the machine environment: platform, display, allow-listed "
+                               "programs and which interaction adapters exist.",
+                               "read", self._computer_env, {},
+                               verify=lambda a, r: (isinstance(r, dict) and "adapters" in r,
+                                                    "environment reported")))
+            self.register(Tool("computer.launch",
+                               "Launch an allow-listed program with an argv vector (no shell), "
+                               "inside the workspace, with a timeout and output caps.",
+                               "write", self._computer_launch,
+                               {"program": str, "arguments": list, "relative_path": str,
+                                "timeout": float},
+                               verify=_verify_launch, journal_result=_launch_summary,
+                               timeout_s=90.0))
+            self.register(Tool("computer.browser",
+                               "Open an allow-listed http(s) page and return its title, text and "
+                               "redirect chain (untrusted data; no JavaScript).",
+                               "network", self._computer_browser, {"url": str},
+                               verify=_verify_browser, journal_result=_browser_summary,
+                               timeout_s=60.0))
+            self.register(Tool("computer.ui",
+                               "Perform a GUI action (click/type/screenshot) where a display "
+                               "adapter exists; refuses honestly when it does not.",
+                               "write", self._computer_ui, {"action": str, "target": str},
+                               verify=lambda a, r: (r.get("performed") is True if isinstance(r, dict)
+                                                    else False, "GUI action performed")))
+            self.register(Tool("computer.observe",
+                               "Re-read a recorded computer session: plan, actions, observations "
+                               "and verification results.",
+                               "read", self._computer_observe, {"session_id": str},
+                               verify=lambda a, r: (isinstance(r, dict) and "actions" in r,
+                                                    "session observations read")))
+        if self.research is not None:
+            # Mission 006: research is a read-only, network capability. Its verification is
+            # evidence-based: at least one source must actually have been fetched.
+            self.register(Tool("research.answer",
+                               "Research a question using configured search providers and "
+                               "allow-listed pages; returns a cited, untrusted-data answer.",
+                               "network", self._research_answer, {"question": str},
+                               verify=_verify_research, journal_result=_research_summary,
+                               timeout_s=180.0))
+        if self.recall is not None:
+            # Mission 005: contextual memory as capabilities, so plans can consult it like any
+            # other read-only source. Consolidation rewrites status (reversible: history kept).
+            self.register(Tool("memory.brief", "Summarise stored project context, decisions, recent "
+                               "episodes, preferences, procedures and unfinished objectives.", "read",
+                               self._memory_brief, {"project_id": int},
+                               verify=lambda a, r: (isinstance(r, dict) and "sections" in r,
+                                                    "brief has sections")))
+            self.register(Tool("memory.inspect", "Show one memory with its provenance, history, links, "
+                               "entities and events.", "read", self._memory_inspect, {"memory_id": int},
+                               verify=lambda a, r: (isinstance(r, dict) and "item" in r,
+                                                    "inspection has the item")))
+            self.register(Tool("memory.related", "List memories linked to one memory.",
+                               "read", self._memory_related, {"memory_id": int},
+                               verify=lambda a, r: (isinstance(r, list), "related list")))
+            self.register(Tool("memory.consolidate", "Archive exact duplicates and link near-duplicates "
+                               "(history is kept; nothing is destroyed).", "write",
+                               self._memory_consolidate, {"dry_run": bool},
+                               verify=lambda a, r: (isinstance(r, dict) and "archived" in r,
+                                                    "consolidation report")))
 
     # ------------------------------------------------------------ handlers
+    def _vision_inspect(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        try:
+            return self.perception.inspect(a["relative_path"])
+        except Exception as exc:  # noqa: BLE001 - perceptual refusal is reported
+            raise ToolError(str(exc)) from None
+
+    def _vision_ocr(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        try:
+            return self.perception.ocr_image(a["relative_path"])
+        except Exception as exc:  # noqa: BLE001
+            raise ToolError(str(exc)) from None
+
+    def _vision_describe(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        try:
+            return self.perception.describe(a["relative_path"])
+        except Exception as exc:  # noqa: BLE001
+            raise ToolError(str(exc)) from None
+
+    def _vision_observations(self, a: dict[str, Any], ctx: ToolContext) -> list[dict[str, Any]]:
+        return self.perception.observations(limit=a["limit"] or 20)
+
+    def _computer_env(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.computer.environment().as_dict()
+
+    def _computer_launch(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        result = self.computer.launch(a["program"], a["arguments"],
+                                      relative_path=a["relative_path"] or None,
+                                      timeout=a["timeout"] or 20.0)
+        if result.get("status") == "refused":
+            raise ToolError(result.get("reason") or "refused by the control subsystem")
+        return result
+
+    def _computer_browser(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        result = self.computer.browser_open(a["url"])
+        if result.get("status") == "refused":
+            raise ToolError(result.get("reason") or "refused by the control subsystem")
+        return result
+
+    def _computer_ui(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        self.computer.ui(a["action"], {"target": a["target"]})
+        return {"performed": True, "action": a["action"]}
+
+    def _computer_observe(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.computer.observations(a["session_id"])
+
+    def _research_answer(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.research.answer(a["question"]).as_dict()
+
+    def _memory_brief(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.recall.brief(project_id=a["project_id"] or None, session_id=ctx.session_id)
+
+    def _memory_inspect(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.recall.inspect(a["memory_id"])
+
+    def _memory_related(self, a: dict[str, Any], ctx: ToolContext) -> list[dict[str, Any]]:
+        return self.recall.related(a["memory_id"])
+
+    def _memory_consolidate(self, a: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        return self.recall.consolidate(dry_run=bool(a["dry_run"]))
+
     @staticmethod
     def _source_for(ctx: ToolContext) -> str:
         return {"user_command": "user", "model_proposal": "model", "kernel": "system"}.get(ctx.origin, "system")
@@ -536,42 +750,197 @@ class ToolRegistry:
             cycle_id=ctx.correlation_id, source_event_id=ctx.source_event_id)
 
     def _resolve_in_workspace(self, relative_path: str) -> Path:
-        base = (self.workspace / relative_path).resolve()
-        if not base.is_relative_to(self.workspace):
-            raise ToolError("Path escapes the configured workspace")
-        if not base.exists():
-            raise ToolError("Path does not exist")
-        return base
+        try:
+            return self.workspace_intel.resolve(relative_path)
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
 
     def _list_files(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        base = self._resolve_in_workspace(args["relative_path"])
-        if not base.is_dir():
-            raise ToolError("Path must be a directory")
-        results = []
-        for path in sorted(base.iterdir(), key=lambda p: p.name.lower())[:200]:
-            results.append({"name": path.name, "type": "directory" if path.is_dir() else "file"})
-        return results
+        try:
+            return self.workspace_intel.list(args["relative_path"])
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
 
     def _read_file(self, args: dict[str, Any]) -> dict[str, Any]:
-        path = self._resolve_in_workspace(args["relative_path"])
-        if not path.is_file():
-            raise ToolError("Path must be a file")
-        lowered = path.name.lower()
-        rel_parts = {p.lower() for p in path.relative_to(self.workspace).parts}
-        if (lowered in _DENIED_NAMES or lowered.startswith(".env") or lowered.endswith(_DENIED_SUFFIXES)
-                or "credential" in lowered or "secret" in lowered or ".git" in rel_parts or ".ssh" in rel_parts):
-            raise ToolError("Refusing to read a file that may contain credentials")
-        size = path.stat().st_size
-        if size > MAX_READ_BYTES:
-            raise ToolError(f"File is larger than {MAX_READ_BYTES} bytes")
-        data = path.read_bytes()
-        if b"\x00" in data:
-            raise ToolError("Binary files are not supported")
         try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            raise ToolError("File is not valid UTF-8 text") from None
-        return {"path": str(path.relative_to(self.workspace)), "bytes": size, "text": redact_text(text)}
+            result = self.workspace_intel.read(args["relative_path"])
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
+        result["text"] = redact_text(result["text"])
+        return result
+
+    # ------------------------------------------------------------ workspace intelligence
+    def _stat_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self.workspace_intel.stat(args["relative_path"])
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
+
+    def _find_files(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            result = self.workspace_intel.find(args["pattern"], limit=args["limit"] or 20)
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
+        self._audit_workspace("workspace.found", payload={
+            "pattern": args["pattern"][:200], "count": result["count"],
+            "scanned": result["scanned"], "truncated": result["truncated"]})
+        return result
+
+    def _search_files(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            result = self.workspace_intel.search(args["query"], limit=args["limit"] or 20)
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
+        self._audit_workspace("workspace.searched", payload={
+            "query": args["query"][:200], "count": result["count"],
+            "scanned": result["scanned"], "truncated": result["truncated"]})
+        return result
+
+    def _summarize_workspace(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            result = self.workspace_intel.summarize(args["query"],
+                                                    max_sentences=args["max_sentences"] or 5,
+                                                    limit=args["limit"] or 10)
+        except WorkspaceError as exc:
+            raise ToolError(str(exc)) from None
+        self._audit_workspace("workspace.summarized", payload={
+            "query": args["query"][:200], "documents": result["document_count"],
+            "scanned": result["scanned"]})
+        return result
+
+    # ------------------------------------------------------------ constrained retrieval
+    def _web_get(self, args: dict[str, Any]) -> dict[str, Any]:
+        if self.web_fetcher is None:                     # defensive: tool is not registered then
+            raise ToolError("Web retrieval is not configured")
+        try:
+            result = self.web_fetcher.get(args["url"])
+        except WebError as exc:
+            raise ToolError(str(exc)) from None
+        self._audit_web(result)
+        result["text"] = redact_text(result["text"])
+        return result
+
+    def _web_summarize(self, args: dict[str, Any]) -> dict[str, Any]:
+        if self.web_fetcher is None:
+            raise ToolError("Web retrieval is not configured")
+        try:
+            result = self.web_fetcher.summarize(args["url"],
+                                                max_sentences=args["max_sentences"] or 5)
+        except WebError as exc:
+            raise ToolError(str(exc)) from None
+        self._audit_web(result, summarized=True)
+        result["summary"] = redact_text(result["summary"])
+        return result
+
+    def _audit_workspace(self, kind: str, *, payload: dict[str, Any]) -> None:
+        """Audit a workspace read: what was asked and how much was scanned, never content."""
+        self.store.events.append(kind, actor="system", target="workspace",
+                                 payload={**payload, "read_only": True})
+
+    def _audit_web(self, result: dict[str, Any], *, summarized: bool = False) -> None:
+        self.store.events.append(
+            "web.retrieved" if not summarized else "web.summarized", actor="system",
+            target=str(result.get("final_url") or result.get("url"))[:200],
+            payload={"url": str(result.get("url"))[:500], "status": result.get("status"),
+                     "bytes": result.get("bytes"), "sha256": result.get("sha256"),
+                     "redirects": len(result.get("redirects") or []),
+                     "trust": "untrusted"})
+
+
+
+
+# ---------------------------------------------------------------- mission 003 verification
+def _verify_read(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and isinstance(result.get("text"), str)
+    if not ok:
+        return False, "no file text was returned"
+    return True, f"read {result.get('bytes', 0)} bytes"
+
+
+def _verify_stat(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and isinstance(result.get("path"), str)
+    return ok, "path metadata read" if ok else "no metadata was returned"
+
+
+def _verify_find(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and isinstance(result.get("matches"), list)
+    if not ok:
+        return False, "no file listing was returned"
+    return True, f"scanned {result.get('scanned', 0)} files, {result.get('count', 0)} name match(es)"
+
+
+def _verify_search(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and isinstance(result.get("matches"), list)
+    if not ok:
+        return False, "no search result was returned"
+    return True, (f"scanned {result.get('scanned', 0)} files, {result.get('count', 0)} "
+                  f"content match(es)")
+
+
+def _verify_summary_result(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and isinstance(result.get("summary"), str)         and isinstance(result.get("documents"), list)
+    if not ok:
+        return False, "no summary was produced"
+    return True, (f"summarized {result.get('document_count', 0)} document(s) from "
+                  f"{result.get('scanned', 0)} scanned file(s)")
+
+
+def _find_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return None
+    return {"count": result.get("count"), "scanned": result.get("scanned"),
+            "truncated": result.get("truncated"),
+            "paths": [m.get("path") for m in result.get("matches", [])][:20]}
+
+
+def _search_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return None
+    return {"count": result.get("count"), "scanned": result.get("scanned"),
+            "truncated": result.get("truncated"), "trust": "untrusted",
+            "paths": [m.get("path") for m in result.get("matches", [])][:20]}
+
+
+def _summary_journal(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return None
+    return {"document_count": result.get("document_count"), "scanned": result.get("scanned"),
+            "truncated": result.get("truncated"), "sources": result.get("sources", [])[:10],
+            "summary": str(result.get("summary", ""))[:1200], "trust": "untrusted"}
+
+
+def _verify_web(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and result.get("status") == 200 \
+        and isinstance(result.get("text"), str) and bool(result.get("sha256"))
+    if not ok:
+        return False, "no page text was retrieved"
+    return True, (f"HTTP 200, {result.get('bytes', 0)} bytes of "
+                  f"{result.get('content_type', 'text')}")
+
+
+def _web_journal(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return None
+    return {key: result.get(key) for key in ("url", "final_url", "status", "content_type", "bytes",
+                                             "sha256", "fetched_at", "truncated", "trust")}
+
+
+def _verify_web_summary(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    ok = isinstance(result, dict) and result.get("status") == 200 \
+        and isinstance(result.get("summary"), str)
+    if not ok:
+        return False, "no summary was produced"
+    return True, f"summary of {len(result.get('sentences') or [])} sentence(s) from {result.get('final_url')}"
+
+
+def _web_summary_journal(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return None
+    return {"url": result.get("url"), "final_url": result.get("final_url"),
+            "status": result.get("status"), "sha256": result.get("sha256"),
+            "fetched_at": result.get("fetched_at"), "trust": "untrusted",
+            "sources": result.get("sources", [])[:5],
+            "summary": str(result.get("summary", ""))[:1200]}
 
 
 # ---------------------------------------------------------------- verification
@@ -625,6 +994,82 @@ def _verify_row(store: Store, table: str, result: Any, **expected: Any) -> tuple
         if row[key] != value:
             return False, f"{table}.{key} is {row[key]!r}, expected {value!r}"
     return True, f"re-read {table} row {result['id']} from the database"
+
+
+def _verify_inspect(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    image = (result or {}).get("image") if isinstance(result, dict) else None
+    ok = isinstance(image, dict) and int(image.get("width") or 0) > 0
+    return ok, "image header parsed" if ok else "the image could not be inspected"
+
+
+def _verify_ocr(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    if not isinstance(result, dict):
+        return False, "OCR produced no observation"
+    summary = result.get("summary") or {}
+    if summary.get("empty"):
+        return False, "OCR ran but found no text"
+    return True, f"{summary.get('words', 0)} word(s), {len(result.get('lines') or [])} line(s)"
+
+
+def _ocr_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return {"observation_id": None}
+    return {"observation_id": result.get("observation_id"),
+            "backend": (result.get("backend") or {}).get("name"),
+            "summary": result.get("summary"),
+            "injection_suspected": bool(result.get("injection_suspected")),
+            "trust": result.get("trust")}
+
+
+def _verify_launch(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    if not isinstance(result, dict):
+        return False, "the launch produced no observation"
+    if result.get("verified") and int(result.get("returncode", 1)) == 0:
+        return True, f"{result.get('program')} exited 0"
+    return False, f"{result.get('program')} did not exit cleanly"
+
+
+def _launch_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return {"program": None}
+    return {"program": result.get("program"), "argv": result.get("argv"),
+            "returncode": result.get("returncode"),
+            "stdout_chars": len(str(result.get("stdout") or "")),
+            "verified": bool(result.get("verified"))}
+
+
+def _verify_browser(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    if not isinstance(result, dict):
+        return False, "no page was read"
+    ok = int(result.get("status") or 0) == 200 and bool(str(result.get("title") or "").strip() + str(result.get("text_excerpt") or "").strip())
+    return ok, "page read" if ok else "the page returned no readable content"
+
+
+def _browser_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return {"url": None}
+    return {"url": result.get("url"), "final_url": result.get("final_url"),
+            "status": result.get("status"), "title": result.get("title"),
+            "redirects": len(result.get("redirects") or [])}
+
+
+def _verify_research(arguments: dict[str, Any], result: Any) -> tuple[bool, str]:
+    if not isinstance(result, dict):
+        return False, "research returned no report"
+    fetched = int((result.get("metrics") or {}).get("sources_fetched") or 0)
+    claims = len(result.get("claims") or [])
+    if fetched == 0:
+        return False, "no source was fetched, so no researched answer is claimed"
+    return True, f"{fetched} source(s) fetched, {claims} claim(s) attributed"
+
+
+def _research_summary(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return {"session": None}
+    return {"session_id": result.get("session_id"), "status": result.get("status"),
+            "sources_fetched": (result.get("metrics") or {}).get("sources_fetched"),
+            "claims": len(result.get("claims") or []),
+            "confidence": result.get("confidence")}
 
 
 def _verify_memory(store: Store, item: Any) -> tuple[bool, str]:

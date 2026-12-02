@@ -8,7 +8,19 @@ effective configuration with secrets shown only as `set`/`unset`.
 | Variable | Default | Validation / meaning |
 |---|---|---|
 | `JARVIS_HOME` | `~/.jarvis` | data directory (database `jarvis.sqlite3`, `backups/`, API token `api_token`). Created with mode 0700; the database, its WAL/SHM, backups and exports are 0600. An existing directory keeps its mode (`jarvis doctor` reports it). |
-| `JARVIS_WORKSPACE` | `.` | root for `workspace.list` / `workspace.read` |
+| `JARVIS_WORKSPACE` | `.` | primary read-only workspace root |
+| `JARVIS_WORKSPACE_ROOTS` | empty | extra workspace roots, `os.pathsep`-separated (e.g. `/home/me/notes:/home/me/projects`). Duplicates are collapsed; every root is resolved and must exist as a directory to be scanned. |
+| `JARVIS_ALLOWLIST` | empty | comma-separated **bare hostnames** for `web.get` / `web.summarize` (e.g. `example.com,docs.python.org`). No schemes, paths, ports or wildcards; subdomains of a listed host are allowed. Empty = the retrieval tools are not registered at all. |
+| `JARVIS_WEB_ALLOW_LOOPBACK` | `false` | authorise loopback targets and non-standard ports (local testing only) |
+| `JARVIS_WEB_MAX_BYTES` | `524288` | response cap, 1 B–4 MiB |
+| `JARVIS_WEB_TIMEOUT` | `8` | seconds, 0.5–60 |
+| `JARVIS_SEARCH_URL` | empty | JSON search endpoint for `research.answer`. Must be allow-listed in `JARVIS_ALLOWLIST`; `https` (plain `http` only on loopback with `JARVIS_WEB_ALLOW_LOOPBACK`); credentials must not be embedded in the URL. Empty = no web search provider. |
+| `JARVIS_SEARCH_API_KEY` | empty | secret; sent as `Authorization: Bearer …` to the search endpoint and redacted from reports, events and `jarvis state` |
+| `JARVIS_SEARCH_GITHUB` | `false` | enable the keyless `api.github.com` repository search provider |
+| `JARVIS_EMBEDDINGS` | empty | empty = no embedding backend (retrieval is lexical/recency/importance/entity); `hash` = lexical feature hashing, labelled `lexical_embedding`; `ollama:<model>` = a real local Ollama `/api/embeddings` endpoint at `http://127.0.0.1:11434` (reachability is not assumed and failures are reported) |
+| `JARVIS_VISION_MAX_BYTES` | — | *not configurable in this build*: image inspection uses fixed caps (12 MiB, 40 MP, 20 s OCR) reported by `GET /v1/vision/backends` |
+| `JARVIS_COMPUTER_PROGRAMS` | `python3,echo,date,ls,cat,pwd,git` | comma-separated **bare program names** that `computer.launch` may run (argv-only, no shell, workspace cwd). Destructive/financial/communications/credential programs are refused even if listed. |
+| `JARVIS_SCHEDULER_INTERVAL` | `15` | seconds between scheduler ticks in `jarvis serve`, 0–3600; `0` disables the background loop (ticks then only happen via `jarvis schedule tick` or `POST /v1/schedules/tick`) |
 | `JARVIS_PRINCIPAL_NAME` | `Sivaram` | the person JARVIS serves (charter, prompts) |
 | `JARVIS_NETWORK_ENABLED` | `false` | required for any non-loopback provider |
 | `JARVIS_PROVIDER` | `auto` | `auto` · `none` · `gemini` · `openai_compatible`; `auto` = Gemini if key (+network) else OpenAI-compatible if base URL set |
@@ -24,7 +36,16 @@ effective configuration with secrets shown only as `set`/`unset`.
 | `JARVIS_AFFECT_RETENTION_DAYS` | `30` | 0–3650; 0 = appraisals expire immediately |
 | `JARVIS_SESSION_IDLE_MINUTES` | `30` | idle time before a new session starts |
 | `JARVIS_HOST` / `JARVIS_PORT` | `127.0.0.1` / `8765` | API bind (`127.0.0.1`, `::1` or `localhost`); other hosts are refused. Every route except `GET /health` needs `Authorization: Bearer <token>`; the token is created on first `jarvis serve` in `<JARVIS_HOME>/api_token` (mode 0600). Delete the file to rotate it. |
-| `JARVIS_LOG_LEVEL` | `INFO` | reserved |
+| `JARVIS_LOG_LEVEL` | `INFO` | `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`; JSON-lines records on stderr (redacted) |
+
+Files JARVIS creates in `<JARVIS_HOME>` besides the database: `api_token` (legacy operator
+token, 0600) and `server_secret` (HMAC signing key for scoped tokens, 0600). Both are
+recreated on demand if deleted; deleting `server_secret` invalidates every paired client
+token, deleting `api_token` rotates the legacy operator token.
+
+Provider retry and fallback are deliberately not configurable environment variables in this
+build: `ResilientProvider` retries transient errors twice with exponential backoff
+(0.5 s → 8 s) and then falls back to the next configured provider.
 
 Development vs production: there is no separate production mode yet; the defaults are the
 safe (local, offline, approval-gated) configuration.

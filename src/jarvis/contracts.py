@@ -68,13 +68,16 @@ class Sensitivity(_StrEnum):
 
 
 class MemoryKind(_StrEnum):
-    FACT = "fact"
-    PREFERENCE = "preference"
+    FACT = "fact"                 # a semantic fact about the world
+    PREFERENCE = "preference"     # how the owner wants things done
     IDEA = "idea"
     NOTE = "note"
     DECISION = "decision"
-    PROCEDURE = "procedure"
+    PROCEDURE = "procedure"       # how a kind of task was successfully done
     SELF = "self"
+    EPISODIC = "episodic"         # something that happened, with time and context
+    SEMANTIC = "semantic"         # a generalisation learned across episodes
+    PROJECT = "project"           # durable project context: goal, state, next steps
 
 
 class MemoryStatus(_StrEnum):
@@ -82,6 +85,7 @@ class MemoryStatus(_StrEnum):
     SUPERSEDED = "superseded"
     RETRACTED = "retracted"
     FORGOTTEN = "forgotten"
+    ARCHIVED = "archived"         # kept for audit, out of normal retrieval
 
 
 class Origin(_StrEnum):
@@ -91,6 +95,7 @@ class Origin(_StrEnum):
     APPROVAL = "approval"                # user approved a previously proposed operation
     MODEL_PROPOSAL = "model_proposal"    # suggested by a language model (untrusted)
     KERNEL = "kernel"                    # initiated by JARVIS's own logic (an inference)
+    SCHEDULE = "scheduled"               # owner-authored request run later, unattended
 
 
 class OperationStatus(_StrEnum):
@@ -108,6 +113,18 @@ class StageStatus(_StrEnum):
     OK = "ok"
     SKIPPED = "skipped"
     FAILED = "failed"
+
+
+class ObjectiveOutcome(_StrEnum):
+    """How an objective ended. Every interface reports one of these, from evidence."""
+
+    COMPLETED = "completed"                      # plan done and objective criteria verified
+    PARTIALLY_COMPLETED = "partially_completed"  # required work done, optional work not
+    FAILED = "failed"                            # attempted, evidence says it did not work
+    BLOCKED = "blocked"                          # no capability/support exists to attempt it
+    NEEDS_APPROVAL = "needs_approval"            # paused at an operation awaiting the owner
+    CANCELLED = "cancelled"                      # withdrawn by the owner
+    AWAITING_INFORMATION = "awaiting_information"  # information is genuinely missing
 
 
 class Intent(_StrEnum):
@@ -128,6 +145,7 @@ class Intent(_StrEnum):
     DENY = "deny"
     PREFERENCE = "preference"
     CAPABILITIES = "capabilities"
+    REMIND = "remind"
     CHAT = "chat"
 
 

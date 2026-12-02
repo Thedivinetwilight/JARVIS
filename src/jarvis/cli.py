@@ -59,7 +59,41 @@ def build_parser() -> argparse.ArgumentParser:
     mem.add_parser("conflicts")
     res = mem.add_parser("resolve", help="Resolve a memory conflict"); res.add_argument("conflict_id", type=int); res.add_argument("--keep", type=int, required=True); res.add_argument("--reason", default="")
     exp = mem.add_parser("export", help="Export memories, goals and tasks as JSON"); exp.add_argument("--out")
+    lst = mem.add_parser("list", help="List memories by kind/status"); lst.add_argument("--kind", default=None)
+    lst.add_argument("--status", default="active"); lst.add_argument("--limit", type=int, default=50)
+    ins = mem.add_parser("inspect", help="One memory with provenance, history, links and events")
+    ins.add_argument("id", type=int)
+    rel = mem.add_parser("related", help="Memories linked to this one"); rel.add_argument("id", type=int)
+    brf = mem.add_parser("brief", help="What is stored to continue current work"); brf.add_argument("--project", type=int, default=None)
+    con = mem.add_parser("consolidate", help="Archive exact duplicates, link near-duplicates")
+    con.add_argument("--dry-run", action="store_true"); con.add_argument("--project", type=int, default=None)
+    mem.add_parser("stats", help="Memory totals, links, entities, embeddings and conflicts")
     ask = sub.add_parser("ask", help="Run one cognitive cycle"); ask.add_argument("message"); ask.add_argument("--text", action="store_true", help="Print only the answer")
+    think = sub.add_parser("think", help="Run the full pipeline: interpret, resolve, plan, execute, verify, remember")
+    think.add_argument("message")
+    think.add_argument("--text", action="store_true", help="Print only the answer")
+    think.add_argument("--json", action="store_true", help="Print the whole run record")
+    think.add_argument("--no-model", action="store_true", help="Do not consult a model for disambiguation")
+    vis = sub.add_parser("vision", help="Inspect images and OCR workspace files")
+    vis.add_argument("action", choices=["inspect", "ocr", "describe", "observations", "backends"])
+    vis.add_argument("path", nargs="?")
+    vis.add_argument("--json", action="store_true")
+    comp = sub.add_parser("computer", help="Environment awareness and controlled digital actions")
+    comp.add_argument("action", choices=["env", "plan", "run", "browser", "sessions", "show"])
+    comp.add_argument("argument", nargs="?")
+    comp.add_argument("--json", action="store_true")
+    resp = sub.add_parser("research", help="Answer a question from real, allow-listed sources")
+    resp.add_argument("question", nargs="?")
+    resp.add_argument("--show", default=None, metavar="SESSION")
+    resp.add_argument("--list", action="store_true")
+    resp.add_argument("--max-sources", type=int, default=6)
+    resp.add_argument("--json", action="store_true")
+    ctxp = sub.add_parser("context", help="Show the context JARVIS would assemble for a request")
+    ctxp.add_argument("message")
+    ctxp.add_argument("--budget", type=int, default=6000)
+    sub.add_parser("models", help="Registered models, routing health and gateway metrics")
+    runs = sub.add_parser("runs", help="Recent cognitive-pipeline runs"); runs.add_argument("--limit", type=int, default=10)
+    runs.add_argument("--session", default=None)
     sub.add_parser("chat", help="Interactive conversation (type /help)")
     voicep = sub.add_parser("voice", help="Spoken conversation via Termux:API (Android)")
     voicep.add_argument("--max-turns", type=int, default=None)
@@ -75,7 +109,61 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("doctor", help="Integrity, schema, backups and configuration checks")
     evalp = sub.add_parser("eval", help="Run fixed evaluations").add_subparsers(dest="action", required=True)
     er = evalp.add_parser("retrieval"); er.add_argument("--fixture", default="evals/retrieval_v1.json"); er.add_argument("--out")
+    eo = evalp.add_parser("objectives", help="Run the objective-driven autonomy scenarios")
+    eo.add_argument("--out", default=None, help="Write the JSON report here")
+    ec = evalp.add_parser("cognition", help="Measure understanding, reference resolution, routing and safety")
+    ec.add_argument("--out", default=None, help="Write the JSON report here")
+    em = evalp.add_parser("memory", help="Measure recall, integrity, isolation, privacy and deletion")
+    em.add_argument("--out", default=None, help="Write the JSON report here")
+    er = evalp.add_parser("research", help="Measure grounding, source integrity, security and integration")
+    er.add_argument("--out", default=None, help="Write the JSON report here")
+    ecp = evalp.add_parser("computer", help="Measure environment awareness, control, permissions and recovery")
+    ecp.add_argument("--out", default=None, help="Write the JSON report here")
+    evp = evalp.add_parser("vision", help="Measure image inspection, OCR, structure, resources and safety")
+    evp.add_argument("--out", default=None, help="Write the JSON report here")
+    eap = evalp.add_parser("acceptance", help="Run the integrated acceptance scenarios A-G")
+    eap.add_argument("--out", default=None, help="Write the JSON report here")
     serve = sub.add_parser("serve"); serve.add_argument("--host"); serve.add_argument("--port", type=int)
+    # Consolidated subsystems (bbff branch)
+    pair = sub.add_parser("pair", help="Manage device pairing (scoped tokens)").add_subparsers(dest="action", required=True)
+    pc = pair.add_parser("code"); pc.add_argument("--label", default="device"); pc.add_argument("--platform", default="pc")
+    pc.add_argument("--scopes", default=""); pc.add_argument("--ttl-minutes", type=int, default=10)
+    pair.add_parser("list")
+    pr = pair.add_parser("revoke"); pr.add_argument("client_id")
+    rem = sub.add_parser("reminder", help="Manage reminders").add_subparsers(dest="action", required=True)
+    ra = rem.add_parser("add"); ra.add_argument("title"); ra.add_argument("due_at"); ra.add_argument("--notes", default="")
+    ra.add_argument("--deliver-to", default="")
+    rem.add_parser("list")
+    rem.add_parser("due")
+    obj = sub.add_parser("objective", help="Give JARVIS an objective; it plans, executes and verifies")
+    obj.add_argument("request", nargs="?")
+    obj.add_argument("--list", action="store_true", help="List objectives")
+    obj.add_argument("--status", default=None, help="With --list: filter by status")
+    obj.add_argument("--show", metavar="ID", default=None, help="Show one objective and its evidence")
+    obj.add_argument("--resume", metavar="ID", default=None, help="Continue a paused objective")
+    obj.add_argument("--cancel", metavar="ID", default=None, help="Cancel an unfinished objective")
+    obj.add_argument("--budget", type=float, default=None, help="Wall-clock budget in seconds (1-900)")
+    obj.add_argument("--priority", type=int, default=3)
+    obj.add_argument("--deadline", default=None, help="Optional ISO date/time the objective is due")
+    obj.add_argument("--plan-only", action="store_true", help="Interpret and plan, do not execute")
+    obj.add_argument("--json", action="store_true", help="Print the full record instead of the answer")
+    sched = sub.add_parser("schedule", help="Persistent scheduled objectives")
+    sched.add_argument("action", choices=["add", "list", "show", "pause", "resume", "cancel",
+                                          "tick", "run"],
+                       nargs="?", default="list")
+    sched.add_argument("value", nargs="?", help="With add: the request; with show/pause: the id")
+    sched.add_argument("--cadence", default="once", choices=["once", "hourly", "daily", "weekly"])
+    sched.add_argument("--at", default=None, help="First run time (ISO 8601); defaults to now")
+    sched.add_argument("--priority", type=int, default=3)
+    sched.add_argument("--max-runs", type=int, default=None)
+    sched.add_argument("--deadline-minutes", type=int, default=None)
+    sched.add_argument("--budget", type=float, default=120.0)
+    sched.add_argument("--interval", type=float, default=15.0, help="With run: seconds between ticks")
+    sched.add_argument("--ticks", type=int, default=None, help="With run: stop after N ticks")
+    plan = sub.add_parser("plan", help="Manage multi-step plans").add_subparsers(dest="action", required=True)
+    plan.add_parser("list")
+    ps = plan.add_parser("show"); ps.add_argument("plan_id")
+    pe = plan.add_parser("execute"); pe.add_argument("plan_id")
     return p
 
 
@@ -139,12 +227,74 @@ def main(argv: list[str] | None = None) -> None:
         host, port = args.host or settings.host, args.port or settings.port
         if host not in {"127.0.0.1", "::1", "localhost"}:
             raise SystemExit("Refusing non-loopback bind: the API has no TLS and must stay on this device.")
-    if args.command == "eval":
+    if args.command == "eval" and args.action == "retrieval":
         from .evaluation import run_retrieval_eval
         report = run_retrieval_eval(Path(args.fixture))
         if args.out:
             Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         _print(report["summary"])
+        return
+    if args.command == "eval" and args.action == "objectives":
+        from .objective_eval import run_objectives_eval, write_report
+        report = run_objectives_eval()
+        if args.out:
+            write_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "execution", "expected_outcome",
+                                                 "actual_outcome", "verified", "false_completion")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "memory":
+        from .memory_eval import run_memory_eval, write_report as write_memory_report
+        report = run_memory_eval()
+        if args.out:
+            write_memory_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "acceptance":
+        from .final_acceptance import run_final_acceptance, write_report as write_acceptance
+        report = run_final_acceptance()
+        if args.out:
+            write_acceptance(report, Path(args.out))
+        _print(report)
+        return
+    if args.command == "eval" and args.action == "vision":
+        from .vision_eval import run_vision_eval, write_report as write_vision_report
+        report = run_vision_eval()
+        if args.out:
+            write_vision_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "execution", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "computer":
+        from .computer_eval import run_computer_eval, write_report as write_computer_report
+        report = run_computer_eval()
+        if args.out:
+            write_computer_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "research":
+        from .research_eval import run_research_eval, write_report as write_research_report
+        report = run_research_eval()
+        if args.out:
+            write_research_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "cognition":
+        from .cognition_eval import run_cognition_eval, write_report
+        report = run_cognition_eval()
+        if args.out:
+            write_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "family", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
         return
     app = Jarvis(settings)
     try:
@@ -216,6 +366,21 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
             _print(store.memory.open_conflicts(50))
         elif args.action == "resolve":
             _print(store.memory.resolve_conflict(args.conflict_id, keep_id=args.keep, reason=args.reason))
+        elif args.action == "list":
+            _print(store.memory.list(status=args.status, limit=args.limit, category=None)
+                   if not args.kind else
+                   [item for item in store.memory.list(status="active", limit=200)
+                    if item["kind"] == args.kind][:args.limit])
+        elif args.action == "inspect":
+            _print(app.recall.inspect(args.id))
+        elif args.action == "related":
+            _print(app.recall.related(args.id))
+        elif args.action == "brief":
+            _print(app.recall.brief(project_id=args.project))
+        elif args.action == "consolidate":
+            _print(app.recall.consolidate(project_id=args.project, dry_run=args.dry_run))
+        elif args.action == "stats":
+            _print(app.recall.stats())
         else:
             data = _export(app)
             if args.out:
@@ -231,6 +396,99 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
             print(result["answer"])
         else:
             _print(result)
+    elif args.command == "think":
+        result = app.think(args.message, use_model=not args.no_model)
+        if args.text:
+            print(result["answer"])
+        elif args.json:
+            _print(result)
+        else:
+            _print({k: result[k] for k in ("status", "route", "answer", "objective_id",
+                                           "gateway_calls", "memory_writes")})
+            _print({"stages": [(s["stage"], s["ms"]) for s in result["stages"]]})
+    elif args.command == "context":
+        assembled = app.context_assembler.assemble(args.message, budget=args.budget, persist=False)
+        _print({"budget": assembled.budget, "used": assembled.used, "sections": assembled.names(),
+                "omitted": assembled.omitted, "compressed": assembled.compressed})
+        print(assembled.render())
+    elif args.command == "vision":
+        if args.action == "observations":
+            _print(app.perception.observations(limit=20))
+        elif args.action == "backends":
+            _print(app.perception.backends())
+        elif not args.path:
+            raise SystemExit("Give a workspace image path")
+        elif args.action == "inspect":
+            _print(app.perception.inspect(args.path))
+        elif args.action == "ocr":
+            observation = app.perception.ocr_image(args.path)
+            if args.json:
+                _print(observation)
+            else:
+                print(observation["text"] or "(no text found)")
+                _print({"observation_id": observation["observation_id"],
+                        "backend": observation["backend"],
+                        "summary": observation["summary"],
+                        "injection_suspected": observation["injection_suspected"]})
+        else:
+            _print(app.perception.describe(args.path))
+    elif args.command == "computer":
+        if args.action == "env":
+            _print(app.computer.environment().as_dict())
+        elif args.action == "plan":
+            if not args.argument:
+                raise SystemExit("Give a request, e.g. `jarvis computer plan \"run echo hi\"`")
+            _print(app.computer.plan(args.argument))
+        elif args.action == "run":
+            if not args.argument:
+                raise SystemExit("Give a request, e.g. `jarvis computer run \"run echo hi\"`")
+            report = app.computer.execute(args.argument)
+            if args.json:
+                _print(report)
+            else:
+                print(f"session {report['session_id']}: {report['status']}")
+                if report["failure"]:
+                    print(f"reason: {report['failure']}")
+                for item in report["observations"]:
+                    step = item["step"]
+                    observation = item["observation"]
+                    print(f"- {step['adapter']}:{step['action']} -> {observation.get('status')}")
+        elif args.action == "browser":
+            if not args.argument:
+                raise SystemExit("Give an allow-listed URL")
+            _print(app.computer.browser_open(args.argument))
+        elif args.action == "sessions":
+            _print(app.computer.sessions(limit=20))
+        else:
+            if not args.argument:
+                raise SystemExit("Give a session id")
+            _print(app.computer.observations(args.argument))
+    elif args.command == "research":
+        if args.list:
+            _print(app.research.list(limit=20))
+        elif args.show:
+            _print(app.research.show(args.show))
+        elif not args.question:
+            raise SystemExit("Give a research question, e.g. `jarvis research \"what is ...?\"`")
+        else:
+            report = app.research.answer(args.question, max_sources=args.max_sources)
+            if args.json:
+                _print(report.as_dict())
+            else:
+                print(report.answer)
+                _print({"session_id": report.session_id, "status": report.status,
+                        "sources": report.metrics.get("sources_fetched"),
+                        "claims": len(report.claims), "gaps": report.gaps,
+                        "errors": report.errors[:3]})
+    elif args.command == "models":
+        gateway = app.gateway
+        if gateway is None:
+            _print({"models": [], "reason": "no model provider is configured; deterministic paths only"})
+        else:
+            _print({"models": gateway.health(), "metrics": gateway.metrics(),
+                    "discovery": gateway.discovery})
+    elif args.command == "runs":
+        _print(app.pipeline.runs(session_id=args.session, limit=args.limit))
     elif args.command == "chat":
         _chat(app)
     elif args.command == "voice":
@@ -275,11 +533,98 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
             "python": sys.version.split()[0],
             "permissions": {"home": file_mode(settings.home), "database": file_mode(store.path),
                             "note": "home and database should be readable only by you (0o700 / 0o600)"}})
+    elif args.command == "pair":
+        if args.action == "code":
+            scopes = [s.strip() for s in args.scopes.split(",") if s.strip()] or None
+            result = app.auth.create_pairing_code(label_hint=args.label, platform=args.platform,
+                                                  scopes=scopes, ttl_minutes=args.ttl_minutes)
+            _print(result)
+        elif args.action == "list":
+            _print([c.to_dict() for c in app.auth.list_clients()])
+        else:
+            client = app.auth.revoke(args.client_id)
+            app.reminders.cancel_for_client(client.id)
+            app.audio.purge_for_client(client.id)
+            _print(client.to_dict())
+    elif args.command == "reminder":
+        if args.action == "add":
+            reminder = app.reminders.create(title=args.title, due_at=args.due_at, notes=args.notes,
+                                            created_by="cli", delivery_client_id=args.deliver_to or None)
+            _print(reminder.to_dict())
+        elif args.action == "list":
+            _print([r.to_dict() for r in app.reminders.list_all()])
+        else:
+            _print([r.to_dict() for r in app.reminders.list_due()])
+    elif args.command == "objective":
+        if args.list:
+            _print(app.objectives.list(status=args.status))
+        elif args.show:
+            _print(app.objectives.view(args.show))
+        elif args.cancel:
+            _print(app.objectives.cancel(args.cancel))
+        elif args.resume:
+            print(app.objectives.resume(args.resume)["answer"])
+        else:
+            if not args.request:
+                raise SystemExit("objective needs a request, e.g. jarvis objective \"what time is it\"")
+            kwargs = {"priority": args.priority}
+            if args.budget is not None:
+                kwargs["budget_seconds"] = args.budget
+            if args.deadline:
+                kwargs["deadline"] = args.deadline
+            if args.plan_only:
+                record = app.objectives.create(args.request, **kwargs)
+                view = app.objectives.view(record.id)
+            else:
+                view = app.objectives.submit(args.request, **kwargs)
+            if args.json:
+                _print(view)
+            else:
+                print(view["answer"])
+                print(f"objective {view['objective']['id']}  outcome={view['objective']['outcome']}"
+                      f"  plan={view['objective']['plan_id']}")
+    elif args.command == "schedule":
+        schedules = app.scheduler.schedules
+        if args.action == "add":
+            if not args.value:
+                raise SystemExit("schedule add needs a request, e.g. jarvis schedule add \"what time is it\" --cadence daily")
+            schedule = schedules.create(
+                args.value, cadence=args.cadence, first_run_at=args.at, priority=args.priority,
+                max_runs=args.max_runs, deadline_minutes=args.deadline_minutes,
+                budget_seconds=args.budget)
+            _print(schedule.to_dict())
+        elif args.action == "list":
+            _print([s.to_dict() for s in schedules.list()])
+        elif args.action in {"show", "pause", "resume", "cancel"}:
+            if not args.value:
+                raise SystemExit(f"schedule {args.action} needs a schedule id")
+            if args.action == "show":
+                schedule = schedules.get(args.value)
+                _print({"schedule": schedule.to_dict(),
+                        "objectives": [o for o in app.objectives.list(limit=50)
+                                       if o.get("schedule_id") == schedule.id]})
+            else:
+                _print(getattr(schedules, args.action)(args.value).to_dict())
+        elif args.action == "tick":
+            _print(app.scheduler.tick())
+        else:
+            for report in app.scheduler.run_forever(interval_seconds=args.interval,
+                                                    max_ticks=args.ticks):
+                _print(report)
+    elif args.command == "plan":
+        if args.action == "list":
+            _print([p.to_dict() for p in app.plans.list_plans()])
+        elif args.action == "show":
+            _print(app.plans.get_plan(args.plan_id).to_dict())
+        else:
+            _print(app.plan_executor.execute(args.plan_id).to_dict())
     elif args.command == "serve":
         import socket
         from http.server import ThreadingHTTPServer
 
         from .api import load_or_create_token
+        from .egress import GUARD
+        from .scheduler import start_background
         from .redact import register_secret
         host, port = args.host or settings.host, args.port or settings.port
         token, token_path = load_or_create_token(settings.home)
@@ -292,11 +637,21 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
         print(f"JARVIS v{__version__} listening on http://{shown}:{port}", flush=True)
         print(f"Requests (except GET /health) need 'Authorization: Bearer <token>'. The token is stored in "
               f"{token_path}, readable only by your user account; delete the file to rotate it.", flush=True)
+        print(f"Egress guard installed: default-deny, {len(GUARD.policy()['declared_services'])} declared services.", flush=True)
+        scheduler_thread, stop_scheduler = start_background(app.scheduler,
+                                                            settings.scheduler_interval)
+        if settings.scheduler_interval > 0:
+            print(f"Scheduler ticking every {settings.scheduler_interval:g}s; "
+                  f"{len(app.scheduler.schedules.list())} schedule(s) stored.", flush=True)
+        else:
+            print("Scheduler background loop disabled (JARVIS_SCHEDULER_INTERVAL=0).", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
+            stop_scheduler.set()
+            scheduler_thread.join(timeout=5)
             server.server_close()
 
 
