@@ -152,3 +152,23 @@ def test_trusted_proxy_hosts_are_opt_in_and_still_reject_foreign_origins(tmp_pat
         httpd.shutdown()
         httpd.server_close()
         app.close()
+
+
+def test_dashboard_reads_the_verification_shape_the_api_returns(ui_server):
+    """Mission 013: the dashboard read only ``verification.verified``.
+
+    The API returns ``{state, evidence}` from /v1/pipeline and ``{met, checks}`` from
+    /v1/objectives, so the badge always said "verification n/a" even when every check passed.
+    A jsdom run against a live service confirmed the fix; this guard keeps the key names honest
+    for environments without a browser toolchain.
+    """
+    from pathlib import Path
+    import jarvis
+    js = (Path(jarvis.__file__).parent / "ui" / "app.js").read_text(encoding="utf-8")
+    assert "function verificationLabel(" in js
+    assert "verification.met" in js or "verification.evidence" in js
+    assert "verification.verified ===" not in js
+    # "All" in the objective filter must include everything, not only finished objectives.
+    assert 'if (filter === "all") return true;' in js
+    # The System view must render the diagnostics it claims to show.
+    assert '#failures-list' in js and '#recovery-panel' in js

@@ -421,8 +421,11 @@ class RulesPlanner:
                 steps = built
 
         if not steps:
+            # The wording matters: capabilities do exist, none of them matched this phrasing,
+            # and planning here is rule-based. Saying otherwise misled the owner (Mission 013).
             return PlanningOutcome("blocked",
-                                   reason="no capability in this build can pursue that objective",
+                                   reason="no capability in this build can pursue that objective "
+                                          "as worded (planning is rule-based)",
                                    notes=["capabilities: " + ", ".join(self.registry.names())])
         if len(steps) > MAX_STEPS:
             return PlanningOutcome("blocked", reason=f"objective needs more than {MAX_STEPS} steps")
@@ -1819,6 +1822,10 @@ class ObjectiveService:
                 journaled = (record or {}).get("result") or {}
                 if not isinstance(journaled, dict):
                     continue
+                if journaled.get("injection_suspected"):
+                    # The text is data; say so in the report instead of showing it silently.
+                    lines.append(f"Warning: {step.capability} returned text containing "
+                                 "prompt-injection markers; it was treated as data, not followed.")
                 if step.capability in {"workspace.summarize", "web.summarize"} \
                         and journaled.get("summary"):
                     sources = ", ".join(str(source) for source in (journaled.get("sources") or [])[:3])

@@ -215,9 +215,16 @@ class IntentAnalyzer:
         action = bool(_ACTION_VERBS.search(text))
         multi_step = bool(_MULTI_STEP.search(text)) or len(text.split()) > 22
         question = bool(_QUESTION_START.search(text)) or text.endswith("?")
-        reference = has_reference(text)
+        # "remember that the pump draws 2A" is self-contained: "that" is a complementizer
+        # introducing the statement, not a reference to earlier state. Resolving it made the
+        # most natural phrasing of a core command ask "which objective, file or earlier request
+        # do you mean?" in the dashboard's Conversation view (found in Mission 013).
+        self_contained_remember = rule_intent == "remember" and bool(parsed.slots.get("body"))
+        reference = has_reference(text) and not self_contained_remember
         resolution = self.resolver.resolve(text, session_id=session_id) if reference else None
-        if resolution is not None and resolution.kind == "unresolved" and not resolution.candidates \
+        if self_contained_remember:
+            analysis_ignored_reference = True
+        elif resolution is not None and resolution.kind == "unresolved" and not resolution.candidates \
                 and _PLEONASTIC_IT.search(text) and not _STRONG_REFERENCE.search(text):
             # "what time is it" contains a pronoun that refers to nothing: the sentence is
             # self-contained. Asking "which 'it'?" would be pedantic, not careful.
@@ -245,6 +252,8 @@ class IntentAnalyzer:
             analysis.signal("preferences", len(prefs), "memory")
         if signals_note:
             analysis.signal("reference", "ignored", "resolver",
+                            "a remember statement is self-contained (stored as the owner stated it)"
+                            if self_contained_remember else
                             "pronoun is pleonastic; the request is self-contained")
         if resolution is not None:
             analysis.signal("reference", resolution.kind, "resolver",
@@ -268,11 +277,17 @@ class IntentAnalyzer:
         # --- routing ---------------------------------------------------------
         # A request phrased as a question ("could you ... ?") is only a question when it does
         # not ask for work. Polite, actionable requests are objectives.
-        asks_for_work = bool(action) and (_POLITE_TASK.search(text) or multi_step)
+        # An explicit "goal: ..." / "create a goal: ..." rule is an owner command, even when it
+        # carries "; steps:" or an action verb ("create"): routing it to the rule-based objective
+        # planner made the dashboard answer "no capability ... can pursue that objective as
+        # worded" for a goal the kernel can create directly (Mission 013).
+        explicit_goal = parsed.intent == Intent.GOAL_CREATE and parsed.rule in {"goal", "goal_plain"}
+        asks_for_work = (bool(action) and (_POLITE_TASK.search(text) or multi_step)
+                         and not explicit_goal)
         heuristic_question = parsed.rule == "question_heuristic"
         reference_objective = bool(resolution is not None and resolution.target is not None
                                    and resolution.target.kind == "objective")
-        if parsed.intent in _DETERMINISTIC_INTENTS and not asks_for_work \
+        if (parsed.intent in _DETERMINISTIC_INTENTS or explicit_goal) and not asks_for_work \
                 and not reference_objective:
             analysis.kind = "control" if parsed.intent in {Intent.APPROVE, Intent.DENY,
                                                            Intent.TASK_START, Intent.TASK_DONE,

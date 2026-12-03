@@ -39,7 +39,7 @@ RULES: tuple[tuple[str, Intent, re.Pattern[str]], ...] = (
     ("forget_text", Intent.FORGET, _rx(r"^(?:please\s+)?(?:forget|delete|erase)\s+(?:(?:that|about|what i said about|the fact that)\s+|(?=my\s))(?P<body>.+?)[.!]?$")),
     ("correct_id", Intent.CORRECT, _rx(r"^(?:correct|fix|update)\s+(?:memory\s*)?#\s*(?P<id>\d+)\s*(?:to|:|=|->)\s*(?P<body>.+)$")),
     ("correct_marker", Intent.CORRECT, _rx(r"^(?:actually|correction|to correct (?:that|myself)|no wait|sorry,? i meant|i was wrong)\s*[:,\-]?\s*(?P<body>.+)$")),
-    ("goal", Intent.GOAL_CREATE, _rx(r"^(?:new goal|goal|my goal is(?: to)?|objective)\s*[:\-]\s*(?P<title>.+?)(?:\s*(?:;|\.|\n)\s*steps?\s*[:\-]\s*(?P<steps>.+))?$")),
+    ("goal", Intent.GOAL_CREATE, _rx(r"^(?:new goal|goal|create (?:a |the )?goal|add (?:a |the )?goal|set (?:a |the )?goal|start (?:a |the )?goal|my goal is(?: to)?|objective)\s*[:\-]\s*(?P<title>.+?)(?:\s*(?:;|\.|\n)\s*steps?\s*[:\-]\s*(?P<steps>.+))?$")),
     ("goal_plain", Intent.GOAL_CREATE, _rx(r"^my goal is to\s+(?P<title>.+?)(?:\s*(?:;|\.|\n)\s*steps?\s*[:\-]\s*(?P<steps>.+))?$")),
     ("task_done", Intent.TASK_DONE, _rx(rf"^(?:i(?:'ve| have)?\s+)?(?:done with|finished|completed|complete|mark(?:ed)?)\s+{_TASK_REF}(?:\s+(?:as\s+)?(?:done|complete|finished))?\s*[.!]?$")),
     ("task_done2", Intent.TASK_DONE, _rx(rf"^{_TASK_REF}\s+(?:is\s+)?(?:done|finished|complete|completed)\s*[.!]?$")),

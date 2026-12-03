@@ -358,14 +358,17 @@ class CognitivePipeline:
         """Episodic record of what happened, plus a procedure when a plan actually worked."""
         with self._timed(result, "memory") as detail:
             writes = 0
-            summary = (bounded(f"Request: {analysis.text} -> {result.status}"
+            # The pipeline marks a successful run "completed" only after this stage, so recording
+            # result.status verbatim wrote episodes that said "-> running" forever (Mission 013).
+            episode_status = "completed" if result.status == "running" else result.status
+            summary = (bounded(f"Request: {analysis.text} -> {episode_status}"
                                + (f" (objective {result.objective_id})" if result.objective_id else ""),
                                400))
             try:
                 if self.recall is not None:
                     episode = self.recall.record_episode(
                         summary, session_id=session_id, project_id=getattr(analysis, "project_id", None),
-                        outcome=result.status, importance=0.45 + 0.1 * bool(result.objective_id))
+                        outcome=episode_status, importance=0.45 + 0.1 * bool(result.objective_id))
                 else:
                     episode = self.store.memory.remember(summary, category="episodic", kind="note",
                                                          source="jarvis", confidence="medium",

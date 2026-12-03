@@ -77,3 +77,20 @@ def test_export_is_owner_only_and_doctor_reports_permissions(tmp_path):
     assert stat.S_IMODE(out.stat().st_mode) == 0o600                     # an export is a full copy of personal data
     doctor = json.loads(run_cli(home, "doctor").stdout)
     assert doctor["permissions"]["database"] == "0o600" and doctor["permissions"]["home"]
+
+
+def test_user_errors_are_messages_not_tracebacks(tmp_path):
+    """Mission 013: `jarvis vision ocr` and `jarvis objective --show <missing>` crashed.
+
+    A user error must print one honest line and exit non-zero; a traceback is for bugs.
+    """
+    home = tmp_path / "home"
+    result = run_cli(home, "vision", "ocr", "sample.png")
+    assert result.returncode == 1
+    assert "Traceback" not in (result.stdout + result.stderr)
+    assert "error:" in result.stdout + result.stderr
+
+    missing = run_cli(home, "objective", "--show", "obj_missing")
+    assert missing.returncode == 1
+    assert "Traceback" not in (missing.stdout + missing.stderr)
+    assert "Objective not found" in missing.stdout + missing.stderr

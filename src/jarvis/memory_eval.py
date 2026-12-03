@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import tracemalloc
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -193,7 +194,9 @@ def _deletion(base: Path, index: int, settings: Settings) -> dict[str, Any]:
         home_db = settings.home / "jarvis.sqlite3"
     app.close()
     raw = home_db.read_bytes()
-    with sqlite3.connect(home_db) as db:
+    # `with sqlite3.connect(...)` commits but does not close; the handle is then left to the
+    # garbage collector, which Python 3.13 reports as a ResourceWarning (found in CI).
+    with closing(sqlite3.connect(home_db)) as db:
         rows = db.execute("SELECT value FROM memory_items WHERE id=?", (write.item["id"],)).fetchall()
     passed = (all(h["status"] == "forgotten" for h in history) and embeddings_left is None
               and not retrieval.hits and marker.encode() not in raw

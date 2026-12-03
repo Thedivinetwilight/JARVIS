@@ -18,6 +18,7 @@ from .api import make_handler
 from .config import ConfigError, Settings
 from .contracts import ActionRequest, Origin, to_dict
 from .core import Jarvis
+from .migrations import DatabaseIntegrityError
 from .util import file_mode, make_private
 
 def _handler(app: Jarvis):
@@ -138,7 +139,9 @@ def build_parser() -> argparse.ArgumentParser:
     capp.add_argument("--out", default=None, help="With --registry: write the JSON report here")
     sub.add_parser("identity", help="Persistent identity and runtime history")
     sub.add_parser("state", help="Operational state for debugging")
-    sub.add_parser("doctor", help="Integrity, schema, backups and configuration checks")
+    docp = sub.add_parser("doctor", help="Integrity, schema, backups and configuration checks")
+    docp.add_argument("--fix-permissions", action="store_true",
+                      help="Tighten the home directory and database to 0o700/0o600 (opt-in)")
     dgp = sub.add_parser("diagnostics", help="One aggregated health report across every subsystem")
     dgp.add_argument("--out", default=None, help="Write the full JSON report here")
     dgp.add_argument("--full", action="store_true", help="Print the full report, not the summary")
@@ -146,6 +149,8 @@ def build_parser() -> argparse.ArgumentParser:
     upp.add_argument("--host"); upp.add_argument("--port", type=int)
     upp.add_argument("--open", action="store_true", help="Open the dashboard in this machine's browser")
     upp.add_argument("--no-runtime", action="store_true", help="Serve without starting the proactive runtime")
+    upp.add_argument("--runtime", action="store_true",
+                     help="Re-arm and start the proactive runtime even if the kill switch is on")
     upp.add_argument("--interval", type=float, default=30.0, help="Seconds between runtime ticks")
     uip = sub.add_parser("ui", help="Print (or open) the dashboard link for a running service")
     uip.add_argument("--host"); uip.add_argument("--port", type=int)
@@ -276,13 +281,16 @@ def _export(app: Jarvis) -> dict[str, Any]:
 
 
 def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start_runtime: bool,
-                 open_browser: bool, enable_runtime: bool, runtime_interval: float = 30.0) -> None:
+                 open_browser: bool, enable_runtime: bool, runtime_interval: float = 30.0,
+                 force_runtime: bool = False) -> None:
     """Run the local product in one foreground process: API, dashboard, scheduler, runtime.
 
     Ctrl+C (or SIGTERM from a service manager) stops the runtime loop, the scheduler and the HTTP
-    server in that order. Stopping the process is **not** the kill switch: the persisted
-    ``runtime.enabled`` flag is left untouched unless the owner stops it explicitly, so a restart
-    resumes proactive work instead of silently disabling it.
+    server in that order. Stopping the process is **not** the kill switch, and starting it is not
+    a re-arm either: the persisted ``runtime.enabled`` flag decides. ``up`` arms the runtime only on
+    a home where the flag was never written (the owner's first start) or with an explicit
+    ``--runtime``; a paused runtime stays paused until ``jarvis runtime start``. `serve` never
+    changes the flag.
     """
     import signal
     import socket
@@ -306,7 +314,9 @@ def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start
 
     runtime_thread = None
     if enable_runtime:
-        app.runtime.start()
+        flag = app.store.state.get("runtime.enabled", None)
+        if force_runtime or flag is None:
+            app.runtime.start()          # explicit re-arm, or the owner's very first start
     runtime_running = start_runtime and app.runtime.enabled
     if runtime_running:
         def _runtime_loop() -> None:
@@ -335,7 +345,7 @@ def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start
     print(f"  Workspace  {settings.workspace}", flush=True)
     print(f"  AI model   {'configured: ' + app.provider.name if app.provider else 'none — deterministic responses only'}",
           flush=True)
-    print(f"  Runtime    {'active every ' + f'{runtime_interval:g}s' if runtime_running else 'paused (kill switch)'}",
+    print(f"  Runtime    {'active every ' + f'{runtime_interval:g}s' if runtime_running else 'paused (kill switch; `jarvis runtime start` re-arms it)'}",
           flush=True)
     print(f"  Scheduler  {'every ' + f'{settings.scheduler_interval:g}s' if settings.scheduler_interval > 0 else 'disabled'}",
           flush=True)
@@ -496,9 +506,36 @@ def main(argv: list[str] | None = None) -> None:
                 "scenarios": [{k: s[k] for k in ("id", "family", "passed", "detail")}
                               for s in report["scenarios"]], "out": args.out})
         return
-    app = Jarvis(settings)
+    try:
+        app = Jarvis(settings)
+    except DatabaseIntegrityError as exc:
+        # The store refuses to run on a file it cannot read rather than recreating it and
+        # losing data; the user gets one actionable line instead of a traceback.
+        raise SystemExit(
+            f"error: {exc}\n"
+            "The database was left untouched. Restore an earlier snapshot "
+            "(`jarvis restore <backup file> --yes`), or move the file aside to start with an empty store: "
+            f"mv {settings.home / 'jarvis.sqlite3'} {settings.home / 'jarvis.sqlite3.bad'}") from None
+    except OSError as exc:
+        raise SystemExit(
+            f"error: cannot use the data directory {settings.home}: {exc}\n"
+            "Check that the directory exists and is writable by your user "
+            "(`jarvis doctor --fix-permissions`) or set JARVIS_HOME to another path.") from None
     try:
         _dispatch(app, args, settings)
+    except (LookupError, ValueError) as exc:
+        # A user error (a missing record, an invalid value, a refusal) is a message and a
+        # non-zero exit, not a traceback. Programming errors still raise and are not hidden.
+        raise SystemExit(f"error: {exc}") from None
+    except Exception as exc:  # noqa: BLE001 - domain refusals are RuntimeError subclasses
+        from .audio_sessions import AudioError
+        from .auth import AuthError
+        from .computer import ComputerError
+        from .perception import PerceptionError
+        from .workspace import WorkspaceError
+        if isinstance(exc, (PerceptionError, WorkspaceError, ComputerError, AudioError, AuthError)):
+            raise SystemExit(f"error: {exc}") from None
+        raise
     finally:
         app.close()
 
@@ -851,6 +888,14 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
     elif args.command == "state":
         _print(app.state())
     elif args.command == "doctor":
+        if args.fix_permissions:
+            from .util import PRIVATE_DIR_MODE
+            make_private(settings.home, PRIVATE_DIR_MODE)
+            make_private(store.path)
+            for suffix in ("-wal", "-shm"):
+                candidate = store.path.with_name(store.path.name + suffix)
+                if candidate.exists():
+                    make_private(candidate)
         backups = sorted(p.name for p in (settings.home / "backups").glob("*.sqlite3")) if (settings.home / "backups").is_dir() else []
         _print({"integrity": store.integrity(), "migration_at_startup": {
             "from": store.migration.from_version, "to": store.migration.to_version,
@@ -951,7 +996,8 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
     elif args.command == "up":
         _run_service(app, settings, host=args.host or settings.host, port=args.port or settings.port,
                      start_runtime=not args.no_runtime, open_browser=args.open,
-                     enable_runtime=True, runtime_interval=args.interval)
+                     enable_runtime=True, runtime_interval=args.interval,
+                     force_runtime=bool(getattr(args, "runtime", False)))
     elif args.command == "ui":
         from .api import load_or_create_token
 

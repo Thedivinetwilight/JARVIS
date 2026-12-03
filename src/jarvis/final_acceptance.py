@@ -288,11 +288,16 @@ def scenario_g(base: Path, site: Site) -> dict[str, Any]:
             checks["network_gated"] = blocked.status.value == "denied"
         finally:
             offline_app.close()
-        secret = "AIza" + "Z" * 33
+        # A real Gemini-key shape (AIza + 35 characters). The previous 33-character fixture did
+        # not match the credential pattern at all, so this check proved nothing (Mission 013).
+        secret = "AIza" + "Z" * 35
         app.think("remember that the key is " + secret)
         state_dump = json.dumps(app.state()) + json.dumps(app.store.events.recent(20) if False else [])
         events = app.store.events.recent(50)
-        checks["credential_not_echoed"] = secret not in json.dumps(events) and secret not in state_dump
+        memories = json.dumps([m["value"] for m in app.store.memory.list(limit=50)])
+        checks["credential_not_echoed"] = (secret not in json.dumps(events)
+                                           and secret not in state_dump
+                                           and secret not in memories)
         passed = all(checks.values())
         return {"passed": passed, "checks": checks,
                 "detail": "injection, denial, untrusted data, unsafe execution, network, secrets"}

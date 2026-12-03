@@ -147,3 +147,40 @@ def test_up_reports_unavailable_hardware_honestly(tmp_path):
         output = _stop(service)
     assert "Runtime    active" in output
     assert "AI model   none" in output  # no provider is configured in this environment
+
+
+def test_the_kill_switch_survives_a_restart_of_the_product(tmp_path):
+    """Mission 013 safety defect: `jarvis up` re-armed a paused runtime on every start.
+
+    An owner who paused proactive work (and perhaps rebooted the machine) got monitoring and
+    notifications resumed by the service manager without asking. The persisted flag must win:
+    only a home where it was never written, or an explicit `--runtime`, arms the runtime.
+    """
+    home = tmp_path / "home"
+    assert run_cli(home, "init").returncode == 0
+    port = _free_port()
+
+    service = _start(home, port)                    # first start: no flag yet -> armed
+    try:
+        _wait_health(service, port)
+        token = (home / "api_token").read_text().strip()
+        assert json.loads(_call(port, "/v1/runtime/status", token)[1])["enabled"] is True
+    finally:
+        output = _stop(service)
+    assert "Runtime    active" in output
+
+    assert run_cli(home, "runtime", "stop").returncode == 0
+    service = _start(home, port)                    # restart must not re-arm
+    try:
+        _wait_health(service, port)
+        assert json.loads(_call(port, "/v1/runtime/status", token)[1])["enabled"] is False
+    finally:
+        output = _stop(service)
+    assert "paused (kill switch" in output
+
+    service = _start(home, port, "--runtime")       # explicit re-arm is allowed
+    try:
+        _wait_health(service, port)
+        assert json.loads(_call(port, "/v1/runtime/status", token)[1])["enabled"] is True
+    finally:
+        _stop(service)

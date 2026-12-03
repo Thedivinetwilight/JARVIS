@@ -241,6 +241,21 @@
     return details;
   }
 
+  // The API reports verification in two shapes: the pipeline returns {state, evidence},
+  // objectives return {met, checks}. Reading only `verified` (the original code) showed
+  // "verification n/a" even when every check had passed -- found in Mission 013.
+  function verificationLabel(verification) {
+    if (!verification || typeof verification !== "object") return null;
+    const passed = verification.met !== undefined ? verification.met
+      : (verification.evidence && verification.evidence.met !== undefined ? verification.evidence.met
+        : verification.verified);
+    const state = verification.state;
+    if (passed === true || state === "verified") return "verified";
+    if (passed === false || state === "failed" || state === "unverified") return "not verified";
+    if (state) return `verification ${String(state).replace(/_/g, " ")}`;
+    return null;
+  }
+
   async function sendMessage(text) {
     if (!text.trim() || state.busy.has("chat")) return;
     state.busy.add("chat");
@@ -254,11 +269,11 @@
       const result = await api("/v1/pipeline", { method: "POST", body: { message: text } });
       pending.remove();
       const verification = result.verification || {};
-      const verified = verification.verified;
+      const verified = verificationLabel(verification);
       const summary = [
         `route ${fmt(result.route, "unknown")}`,
         `status ${fmt(result.status)}`,
-        verified === true ? "verified" : verified === false ? "not verified" : "verification n/a",
+        verified === null ? "verification n/a" : verified,
         result.objective_id ? `objective ${result.objective_id}` : null,
       ].filter(Boolean).join(" · ");
       const answer = result.answer || (result.status === "failed"
@@ -319,9 +334,7 @@
     }
     for (const objective of items) {
       const finished = objective.finished_at ? `finished ${when(objective.finished_at)}` : null;
-      const verification = objective.verification
-        ? (objective.verification.verified === true ? "verified" : objective.verification.verified === false ? "not verified" : null)
-        : null;
+      const verification = objective.verification ? verificationLabel(objective.verification) : null;
       const actions = el("div", { class: "row-actions" });
       if (["active", "running", "planning", "blocked", "awaiting_approval", "pending"].includes(objective.status)) {
         actions.append(el("button", {
@@ -612,6 +625,38 @@
         el("span", { text: provider.name ? `${provider.name} / ${provider.model}` : (provider.reason || "not configured") }))));
     voice.append(el("p", { class: "hint", text:
       "Voice capture and synthesis are optional. This page never opens the microphone; voice needs a local adapter installed on the machine." }));
+
+    // Diagnostic detail the System view claimed to show but did not render until Mission 013:
+    // recent failed operations and what the last start had to recover.
+    const failures = data.failures || {};
+    const recent = failures.recent || [];
+    $("#failure-count").textContent = String(recent.length);
+    const failureList = $("#failures-list");
+    failureList.replaceChildren();
+    if (!recent.length) {
+      failureList.append(el("p", { class: "small muted", text: "No failed operations recorded." }));
+    } else {
+      recent.slice(0, 20).forEach((failure) => failureList.append(el("article", { class: "item" },
+        el("div", { class: "head" },
+          el("span", { class: "title", text: `${failure.capability || failure.kind || "operation"} · ${failure.error_type || failure.status || "failed"}` }),
+          chip(failure.status || "failed", "error")),
+        el("div", { class: "meta" },
+          el("span", { text: when(failure.at || failure.updated_at) }),
+          failure.message ? el("span", { text: String(failure.message).slice(0, 160) }) : null))));
+    }
+    const recovery = data.recovery || {};
+    const recoveryPanel = $("#recovery-panel");
+    recoveryPanel.replaceChildren();
+    const rows = [
+      ["Interrupted operations", (recovery.interrupted_operations || []).length],
+      ["Interrupted objectives", (recovery.interrupted_objectives || []).length],
+      ["Unfinished objectives", (recovery.unfinished_objectives || []).length],
+      ["Expired events purged at start", recovery.purged_expired_events || 0],
+      ["Expired memories purged at start", recovery.purged_expired_memories || 0],
+      ["Interrupted cycles", recovery.interrupted_cycles || 0],
+    ];
+    rows.forEach(([term, value]) => recoveryPanel.append(el("div", { class: "item" },
+      el("div", { class: "meta" }, el("span", { text: term })), el("div", { class: "body", text: String(value) }))));
 
     const registry = (data.capabilities && data.capabilities.registry) || { capabilities: [] };
     $("#registry-count").textContent = `${(registry.counts || {}).total || 0} entries`;

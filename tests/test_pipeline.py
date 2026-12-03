@@ -165,3 +165,68 @@ def test_api_exposes_pipeline_models_and_runs(app_factory):
         httpd.shutdown()
         httpd.server_close()
         thread.join(5)
+
+
+def test_remember_that_is_a_self_contained_statement_not_a_reference(app_factory):
+    """Mission 013 defect: 'remember that ...' asked 'which earlier request do you mean?'.
+
+    The dashboard's Conversation view uses this pipeline, so the most natural phrasing of a
+    core command answered with a clarification question and stored no fact (only an episode).
+    "that" is a complementizer here; a real pronoun must still be resolved.
+    """
+    app = app_factory()
+    result = app.think("remember that the pump draws 2A at 12V")
+    assert result["status"] == "completed", result["answer"]
+    assert result["route"] == "deterministic"
+    assert "Noted as memory" in result["answer"]
+    values = [item["value"] for item in app.store.memory.list(limit=20)]
+    assert "the pump draws 2A at 12V" in values
+    assert any("12V" in value for value in values)
+
+    for phrasing in ("note that the pump draws 2A at 12V",
+                     "remember: the pump draws 2A at 12V"):
+        again = app.think(phrasing)
+        assert again["status"] == "completed", (phrasing, again["answer"])
+
+    # A pronoun inside an explicit remember statement is stored as the owner stated it, exactly
+    # as the kernel path (`jarvis ask`) does; the pipeline must not interrogate the owner about
+    # a sentence they asked to be remembered.
+    pronoun = app.think("remember that it was 12V")
+    assert pronoun["status"] == "completed", pronoun["answer"]
+    assert "it was 12V" in [item["value"] for item in app.store.memory.list(limit=30)]
+
+
+def test_create_a_goal_phrasing_creates_the_goal_and_its_steps(app_factory):
+    """Mission 013 defect: "create a goal: ..." was routed to the objective planner.
+
+    It then answered "no capability in this build can pursue that objective as worded" although
+    goal.create exists and the identical "goal: ..." phrasing worked. The explicit goal rule must
+    stay deterministic even when the sentence contains an action verb ("create") or steps.
+    """
+    app = app_factory()
+    result = app.think("create a goal: ship JARVIS v1; steps: run the suite; write notes")
+    assert result["status"] == "completed", result["answer"]
+    assert "Goal #1 created" in result["answer"]
+    goals = app.store.goals.list(limit=5) if hasattr(app.store.goals, "list") else []
+    titles = [g["title"] for g in goals] if goals else []
+    assert "ship JARVIS v1" in titles or "ship JARVIS v1" in result["answer"]
+    assert "run the suite" in result["answer"] and "write notes" in result["answer"]
+
+
+def test_episode_records_the_final_status_not_running(app_factory, tmp_path):
+    """Mission 013 defect: successful runs left episodes that said "-> running" forever.
+
+    The episode is written before the pipeline flips "running" to "completed", so the stored
+    summary must use the same final status the caller sees.
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "brief.md").write_text("# brief\n- pump draws 2A at 12V\n", encoding="utf-8")
+    app = app_factory(workspace=workspace)
+    result = app.think("read brief.md")
+    assert result["status"] == "completed"
+    episodes = [i["value"] for i in app.store.memory.list(limit=20)
+                if str(i["value"]).startswith("Request: read brief.md")]
+    assert episodes, "no episode was recorded"
+    assert all("-> completed" in value for value in episodes), episodes
+    assert not any("-> running" in value for value in episodes), episodes

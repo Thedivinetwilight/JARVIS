@@ -205,6 +205,16 @@
           entries show the probe's own reason; nothing here is a design promise.</p>
         <div id="registry-panel" class="list compact"></div>
       </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>Recent failures and recovery</h3>
+          <span class="chip subtle" id="failure-count">0</span>
+        </div>
+        <p class="small muted">Failed operations, interrupted work and what the last start recovered.
+          Empty means nothing failed — it is not a claim that nothing can fail.</p>
+        <div id="failures-list" class="list compact"></div>
+        <div id="recovery-panel" class="list compact"></div>
+      </div>
     </section>
 
     <!-- Settings -->

@@ -968,7 +968,10 @@ def _hits_summary(result: Any) -> Any:
 def _file_read_summary(result: Any) -> Any:
     if not isinstance(result, dict):
         return None
-    return {"path": result.get("path"), "bytes": result.get("bytes"), "content_journaled": False}
+    # The text is deliberately not journaled; the injection flag is a boolean and is kept so a
+    # report can say that untrusted content looked like instructions (Mission 013).
+    return {"path": result.get("path"), "bytes": result.get("bytes"), "content_journaled": False,
+            "injection_suspected": bool(result.get("injection_suspected"))}
 
 
 def _jsonable(value: Any) -> Any:

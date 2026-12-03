@@ -7,12 +7,12 @@ missing confirmation).
 from __future__ import annotations
 
 import json
-import sqlite3
 import stat
+from pathlib import Path
 
 import pytest
 
-from conftest import make_settings
+from conftest import make_settings, open_sqlite
 from jarvis.backup import create_backup, restore_backup
 from jarvis.core import Jarvis
 
@@ -76,7 +76,7 @@ def test_restore_rejects_a_newer_schema(tmp_path):
     finally:
         app.close()
     archive = tmp_path / manifest["path"]
-    with sqlite3.connect(archive) as db:
+    with open_sqlite(archive) as db:
         db.execute("DELETE FROM schema_migrations")
         db.execute("INSERT INTO schema_migrations (version, name, applied_at) "
                    "VALUES (9999, 'future', '2099-01-01T00:00:00+00:00')")
@@ -113,3 +113,31 @@ def test_cli_backup_and_restore_round_trip(tmp_path):
     hits = json.loads(run_cli(home, "memory", "search", "freeze").stdout)
     assert hits and hits[0]["value"] == "Friday 18:00"
     assert json.loads(run_cli(home, "memory", "search", "disappear").stdout) == []
+
+
+def test_restore_recovers_a_corrupt_live_database(tmp_path):
+    """Mission 013: `jarvis restore` crashed with a traceback when the live DB was unreadable.
+
+    Losing the database is exactly when restore is needed, so a corrupt live file is kept as
+    evidence (not a zero-byte "safety copy") and the validated archive is restored.
+    """
+    home = tmp_path / "home"
+    app = _open(home)
+    app.store.memory.remember("a fact worth keeping", source="test", kind="fact")
+    manifest = create_backup(app.store, tmp_path / "snap.sqlite3")
+    app.close()
+    (home / "jarvis.sqlite3").write_bytes(b"not a database at all")
+
+    result = restore_backup(home, tmp_path / manifest["path"], confirm=True)
+
+    assert result["restored"] is True
+    assert result["integrity"]["quick_check"] == "ok"
+    assert result["safety_copy"] is None
+    quarantined = Path(result["quarantined_corrupt_database"])
+    assert quarantined.read_bytes() == b"not a database at all"
+    assert not list((home / "backups").glob("pre-restore-*.sqlite3"))
+    reopened = _open(home)
+    try:
+        assert any("a fact worth keeping" in (row.get("value") or row.get("text") or "") for row in reopened.store.memory.list())
+    finally:
+        reopened.close()
