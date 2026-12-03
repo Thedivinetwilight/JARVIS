@@ -220,9 +220,17 @@ class IntentAnalyzer:
         # most natural phrasing of a core command ask "which objective, file or earlier request
         # do you mean?" in the dashboard's Conversation view (found in Mission 013).
         self_contained_remember = rule_intent == "remember" and bool(parsed.slots.get("body"))
-        reference = has_reference(text) and not self_contained_remember
+        # "forget that the pump draws 2A" names its target; "that" introduces the description.
+        # Resolving it offered the memory *and* the request that created it, so the dashboard
+        # asked "which one do you mean?" for a core command (Mission 014). A bare pronoun
+        # ("forget it") must still be resolved.
+        forget_body = str(parsed.slots.get("body") or "").strip()
+        self_contained_forget = (rule_intent == "forget" and bool(forget_body)
+                                 and not _BARE_REFERENCE.fullmatch(forget_body))
+        self_contained = self_contained_remember or self_contained_forget
+        reference = has_reference(text) and not self_contained
         resolution = self.resolver.resolve(text, session_id=session_id) if reference else None
-        if self_contained_remember:
+        if self_contained:
             analysis_ignored_reference = True
         elif resolution is not None and resolution.kind == "unresolved" and not resolution.candidates \
                 and _PLEONASTIC_IT.search(text) and not _STRONG_REFERENCE.search(text):
@@ -251,10 +259,13 @@ class IntentAnalyzer:
         if prefs:
             analysis.signal("preferences", len(prefs), "memory")
         if signals_note:
-            analysis.signal("reference", "ignored", "resolver",
-                            "a remember statement is self-contained (stored as the owner stated it)"
-                            if self_contained_remember else
-                            "pronoun is pleonastic; the request is self-contained")
+            if self_contained_remember:
+                reason = "a remember statement is self-contained (stored as the owner stated it)"
+            elif self_contained_forget:
+                reason = "a forget request names its target; 'that' introduces the description"
+            else:
+                reason = "pronoun is pleonastic; the request is self-contained"
+            analysis.signal("reference", "ignored", "resolver", reason)
         if resolution is not None:
             analysis.signal("reference", resolution.kind, "resolver",
                             resolution.target.label if resolution.target else (resolution.question or ""))
@@ -460,6 +471,8 @@ class IntentAnalyzer:
 
 
 _PLEONASTIC_IT = re.compile(r"\b(it)\b", re.I)
+_BARE_REFERENCE = re.compile(r"(it|that|this|them|those|these|that one|this one|the one|the other)"
+                             r"( please| now| instead)?", re.I)
 _STRONG_REFERENCE = re.compile(r"\b(this|that|these|those|the other|the usual|continue|resume|finish|"
                                r"fix|the rest|better|optimi[sz]e|sort (this|that) out)\b", re.I)
 

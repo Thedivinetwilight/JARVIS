@@ -212,6 +212,23 @@ def test_a_workspace_file_does_not_turn_a_common_question_into_a_clarification(a
     assert "which file" not in result["answer"].lower()
 
 
+def test_forget_that_names_its_target_instead_of_asking_which_one(app_factory):
+    """Mission 014: "forget that ..." asked "which one do you mean?" in the dashboard.
+
+    "that" introduces the description; the resolver offered the memory and the request that
+    created it. A core command must not need a disambiguation round. A bare "forget it" is
+    still a reference and is left to the resolver.
+    """
+    app = app_factory()
+    app.think("remember that the r14 probe is a temporary note")
+    result = app.think("forget that the r14 probe is a temporary note")
+    assert result["status"] == "completed", result["answer"]
+    assert "approval" in result["answer"].lower()
+    assert "which one" not in result["answer"].lower()
+    proposed = app.store.operations.list(status="proposed")
+    assert [op for op in proposed if op["capability"] == "memory.forget"]
+
+
 def test_create_a_goal_phrasing_creates_the_goal_and_its_steps(app_factory):
     """Mission 013 defect: "create a goal: ..." was routed to the objective planner.
 
