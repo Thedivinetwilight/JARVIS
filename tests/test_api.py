@@ -224,3 +224,28 @@ def test_forget_approved_over_http_leaves_no_copy(server, tmp_path):
     assert status == 200 and outcome["status"] == "succeeded" and outcome["verified"] is True
     assert outcome["result"]["residue"]["derived"] == 0
     assert b"kwazzlefrump" not in db_bytes(tmp_path / "home") and b"yorbleshed" not in db_bytes(tmp_path / "home")
+
+
+def test_a_client_that_disconnects_mid_response_does_not_raise(app_factory):
+    """Mission 013 R6 / Mission 014: an interrupted client produced a traceback in the log.
+
+    A disconnect is not a server fault; the handler must drop the connection quietly. The write
+    path is exercised directly with a socket that raises BrokenPipeError.
+    """
+    handler_cls = make_handler(app_factory(), token=TOKEN)
+
+    class _Gone:
+        def write(self, data):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            pass
+
+    handler = object.__new__(handler_cls)
+    handler.wfile = _Gone()
+    handler.send_response = lambda status: None
+    handler.send_header = lambda name, value: None
+    handler.end_headers = lambda: None
+    handler._send(200, {"ok": True})
+    handler._send_bytes(200, b"{}", "application/json")
+    assert handler.close_connection is True

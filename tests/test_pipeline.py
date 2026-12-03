@@ -196,6 +196,22 @@ def test_remember_that_is_a_self_contained_statement_not_a_reference(app_factory
     assert "it was 12V" in [item["value"] for item in app.store.memory.list(limit=30)]
 
 
+def test_a_workspace_file_does_not_turn_a_common_question_into_a_clarification(app_factory):
+    """Mission 014: on a real machine with files present, "what time is it" asked "which file?".
+
+    The dashboard Conversation view posts to this pipeline, so a populated workspace made an
+    everyday question unusable. A file must be a referent only when the request shares a
+    content word with it.
+    """
+    app = app_factory()
+    (app.settings.workspace / "brief.md").write_text(
+        "# Brief\nThis is the brief. It is short.\n", encoding="utf-8")
+    result = app.think("what time is it")
+    assert result["status"] == "completed", result["answer"]
+    assert "It is " in result["answer"]
+    assert "which file" not in result["answer"].lower()
+
+
 def test_create_a_goal_phrasing_creates_the_goal_and_its_steps(app_factory):
     """Mission 013 defect: "create a goal: ..." was routed to the objective planner.
 

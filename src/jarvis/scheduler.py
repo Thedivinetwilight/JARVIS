@@ -359,21 +359,26 @@ class Scheduler:
 
 
 def start_background(scheduler: Scheduler, interval_seconds: float, *,
-                     name: str = "jarvis-scheduler") -> tuple[threading.Thread, threading.Event]:
+                     name: str = "jarvis-scheduler",
+                     enabled: Callable[[], bool] | None = None) -> tuple[threading.Thread, threading.Event]:
     """Tick ``scheduler`` in a daemon thread until the returned event is set.
 
     The thread is a convenience for ``jarvis serve``, not a second authority: every tick still
     takes the lease and every objective still goes through the permission layer. A ''interval''
     of 0 or less disables the loop by returning an already-set event.
-    """
-    import time as _time
 
+    ``enabled`` is consulted before every tick. The owner's kill switch must stop *autonomous*
+    work, and a due schedule is autonomous work: Mission 014 found a paused runtime still
+    dispatching schedules (and completing a read-only scheduled objective) because only the
+    runtime loop honoured the flag.
+    """
     stop = threading.Event()
 
     def loop() -> None:
         while not stop.is_set():
             try:
-                scheduler.tick()
+                if enabled is None or enabled():
+                    scheduler.tick()
             except Exception:                     # a bad tick must not kill scheduling
                 pass
             stop.wait(max(0.5, float(interval_seconds)))

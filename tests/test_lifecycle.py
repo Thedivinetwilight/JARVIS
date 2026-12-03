@@ -184,3 +184,48 @@ def test_the_kill_switch_survives_a_restart_of_the_product(tmp_path):
         assert json.loads(_call(port, "/v1/runtime/status", token)[1])["enabled"] is True
     finally:
         _stop(service)
+
+
+def test_the_kill_switch_stops_scheduled_work_not_only_the_runtime_loop(tmp_path):
+    """Mission 014 P1: a paused runtime still dispatched due schedules.
+
+    The scheduler thread ran independently of the persisted kill switch, so a schedule due while
+    the runtime was paused was dispatched and a read-only scheduled objective *completed*. Pausing
+    must stop autonomous work; only an explicit owner action resumes it.
+    """
+    home = tmp_path / "home"
+    assert run_cli(home, "init").returncode == 0
+    port = _free_port()
+    home.mkdir(parents=True, exist_ok=True)
+    env = _env(home) | {"JARVIS_SCHEDULER_INTERVAL": "1"}
+    service = subprocess.Popen([sys.executable, "-m", "jarvis", "up", "--port", str(port),
+                                "--interval", "3600"],
+                               cwd=str(home), env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_health(service, port)
+        token = (home / "api_token").read_text().strip()
+        assert _call(port, "/v1/runtime/stop", token, "POST", {})[0] == 200
+
+        status, payload = _call(port, "/v1/schedules", token, "POST",
+                                {"request": "what time is it", "cadence": "once",
+                                 "first_run_at": "2020-01-01T00:00:00+00:00", "max_runs": 1})
+        assert status == 201, payload
+        schedule_id = json.loads(payload)["id"]
+
+        time.sleep(3.5)                       # three scheduler intervals while paused
+        paused = {s["id"]: s for s in json.loads(_call(port, "/v1/schedules", token)[1])}
+        assert paused[schedule_id]["runs"] == 0 and paused[schedule_id]["status"] == "scheduled"
+        objectives = json.loads(_call(port, "/v1/objectives", token)[1])
+        assert not [o for o in objectives if o["request"] == "what time is it"]
+
+        assert _call(port, "/v1/runtime/start", token, "POST", {})[0] == 200
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            current = {s["id"]: s for s in json.loads(_call(port, "/v1/schedules", token)[1])}
+            if current[schedule_id]["runs"] == 1:
+                break
+            time.sleep(0.4)
+        assert current[schedule_id]["runs"] == 1, "resuming the runtime did not restart scheduling"
+    finally:
+        _stop(service)

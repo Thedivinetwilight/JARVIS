@@ -201,10 +201,13 @@ class ReferenceResolver:
                                  f"{op.get('capability')} ({op.get('status')})",
                                  detail=str(op.get("error_type") or ""), score=min(score, 1.5),
                                  reasons=tuple(reasons), trust="trusted"))
-        if self.workspace is not None:
+        if self.workspace is not None and words:
+            # Search on content words, not the raw sentence: the workspace search counts every
+            # term, so "what time is it" matched any file containing "is"/"it" and turned a
+            # self-contained question into "which file do you mean?" (Mission 014).
             paths: list[str] = []
             try:
-                found = self.workspace.search(text, limit=4)
+                found = self.workspace.search(" ".join(words), limit=4)
                 paths += [m.get("path") for m in (found.get("matches") or []) if isinstance(m, dict)]
                 paths += list(found.get("paths") or [])
             except Exception:  # noqa: BLE001 - content search is one source, not the only one

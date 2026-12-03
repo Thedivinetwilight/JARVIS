@@ -89,6 +89,20 @@ def test_a_workspace_file_can_be_the_referent(app_factory, settings_factory):
     assert result.target.kind == "file" and "release-notes.md" in result.target.id
 
 
+def test_a_file_is_not_a_candidate_only_because_common_words_appear_in_it(app_factory, settings_factory):
+    """Mission 014: any file in the workspace made "what time is it" ask which file was meant.
+
+    The workspace search counts every term, so a brief containing "is" matched and the file
+    became a candidate with zero path overlap; the pipeline then asked a clarifying question
+    instead of answering. Common words must not ground a referent.
+    """
+    app = app_factory()
+    (settings_factory().workspace / "brief.md").write_text(
+        "# Brief\nThis is the brief. It is short and it is enough.\n", encoding="utf-8")
+    result = _resolver(app).resolve("what time is it")
+    assert not [candidate for candidate in result.candidates if candidate.kind == "file"]
+
+
 def test_two_equally_good_candidates_produce_a_question_not_a_guess(app_factory):
     app = app_factory()
     first = _objective(app, "draft the alpha release notes")

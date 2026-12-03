@@ -328,7 +328,9 @@ def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start
         runtime_thread = threading.Thread(target=_runtime_loop, name="jarvis-runtime", daemon=True)
         runtime_thread.start()
 
-    scheduler_thread, stop_scheduler = start_background(app.scheduler, settings.scheduler_interval)
+    # The scheduler is autonomous work: it must obey the same kill switch as the runtime loop.
+    scheduler_thread, stop_scheduler = start_background(
+        app.scheduler, settings.scheduler_interval, enabled=lambda: app.runtime.enabled)
 
     # The token is printed in the URL only on an interactive terminal. Under a service manager
     # (systemd, Termux services) stdout goes to a journal that may outlive the session, so the
@@ -532,8 +534,11 @@ def main(argv: list[str] | None = None) -> None:
         from .auth import AuthError
         from .computer import ComputerError
         from .perception import PerceptionError
+        from .tools import ToolError
         from .workspace import WorkspaceError
-        if isinstance(exc, (PerceptionError, WorkspaceError, ComputerError, AudioError, AuthError)):
+        # ToolError covers an unknown operation id and other tool-layer refusals: the owner needs
+        # the message, not a stack trace (`jarvis approve 9999` printed one — Mission 014).
+        if isinstance(exc, (PerceptionError, WorkspaceError, ComputerError, AudioError, AuthError, ToolError)):
             raise SystemExit(f"error: {exc}") from None
         raise
     finally:

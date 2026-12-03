@@ -59,6 +59,20 @@ def test_invalid_configuration_is_reported_without_values(tmp_path):
     assert proc.returncode != 0 and "JARVIS_PORT" in proc.stderr and "secret-ish-value" not in proc.stderr
 
 
+def test_an_unknown_operation_id_is_a_clean_error_not_a_traceback(tmp_path):
+    """Mission 014: `jarvis approve 9999` raised UnknownOperation and printed a stack trace.
+
+    A missing id is an ordinary owner mistake; the CLI must say so and exit non-zero.
+    """
+    home = tmp_path / "home"
+    run_cli(home, "init")
+    for command in ("approve", "deny"):
+        proc = run_cli(home, command, "9999")
+        assert proc.returncode != 0
+        assert "Traceback" not in proc.stderr
+        assert "Unknown operation 9999" in (proc.stderr + proc.stdout)
+
+
 def test_serve_refuses_non_loopback(tmp_path):
     proc = run_cli(tmp_path / "home", "serve", "--host", "0.0.0.0", "--port", "8799")
     assert proc.returncode != 0 and "Refusing non-loopback bind" in proc.stderr
