@@ -384,7 +384,13 @@ class ComputerService:
                     status, failure = "blocked", str(exc)
                 observations.append({"step": step, "observation": observation})
                 if observation.get("status") not in {"succeeded"}:
-                    status = "failed" if status != "blocked" else status
+                    # A policy refusal is not a failure: nothing was attempted. Reporting it as
+                    # `failed` made the owner's reports and exit codes read like a malfunction
+                    # instead of a boundary (Mission 014).
+                    if observation.get("status") == "refused":
+                        status = "blocked" if status != "blocked" else status
+                    else:
+                        status = "failed" if status != "blocked" else status
                     failure = failure or str(observation.get("reason") or observation.get("error_type") or "")
                     break
         self._close_session(session, status, failure)
@@ -408,6 +414,32 @@ class ComputerService:
                        (status, to_iso(self.clock()), bounded(failure, 300), session_id))
         self.store.events.append("computer.session_finished", actor="jarvis", target=session_id,
                                  payload={"status": status, "failure": bounded(failure, 200)})
+
+    def recover_interrupted(self) -> list[str]:
+        """Mark sessions and actions a dead process left 'running' as interrupted.
+
+        A SIGKILL between the start of a command and its result leaves ``status='running'`` with no
+        ``finished_at``. Left alone the record claims work is in progress that no process is doing
+        (Mission 014 caught one still 'running' after a crash). Interrupted is honest, is never
+        resumed silently, and keeps the session available for the owner to inspect.
+        """
+        now = to_iso(self.clock())
+        with self.store.write() as db:
+            sessions = [row[0] for row in db.execute(
+                "SELECT id FROM computer_sessions WHERE status='running' AND finished_at IS NULL")]
+            if not sessions and not db.execute(
+                    "SELECT 1 FROM computer_actions WHERE status='running' LIMIT 1").fetchone():
+                return []
+            db.execute("UPDATE computer_actions SET status='interrupted', finished_at=?, "
+                       "error_message='the process stopped before this action finished' "
+                       "WHERE status='running'", (now,))
+            db.execute("UPDATE computer_sessions SET status='interrupted', finished_at=?, "
+                       "failure='the process stopped before the session finished' "
+                       "WHERE status='running' AND finished_at IS NULL", (now,))
+        for session_id in sessions:
+            self.store.events.append("computer.session_interrupted", actor="system",
+                                     target=session_id, payload={"recovered_at": now})
+        return sessions
 
     def _begin(self, session_id: str | None, adapter: str, action: str, detail: str) -> int:
         with self.store.write() as db:

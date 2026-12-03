@@ -171,6 +171,9 @@ class Jarvis:
         purged_events = self.store.events.purge_expired()
         purged_memories = self.store.memory.purge_expired()
         interrupted_plans = self.plans.recover_interrupted()
+        # Computer sessions are journaled too: a killed process must not leave a session claiming
+        # to be running forever (Mission 014).
+        interrupted_sessions = self.computer.recover_interrupted()
         # Unfinished objectives become `interrupted` (never silently resumed or marked done);
         # the owner decides whether to continue them.
         objective_state = self.objectives.resume_after_restart()
@@ -178,10 +181,11 @@ class Jarvis:
         report = {"interrupted_operations": [o["id"] for o in interrupted], "interrupted_cycles": stale,
                   "purged_expired_events": purged_events, "purged_expired_memories": purged_memories,
                   "interrupted_plans": interrupted_plans, "purged_audio_sessions": purged_audio,
+                  "interrupted_computer_sessions": interrupted_sessions,
                   "interrupted_objectives": objective_state["interrupted"],
                   "unfinished_objectives": [o["id"] for o in objective_state["unfinished"]]}
         if interrupted or stale or purged_events or purged_memories or interrupted_plans \
-                or objective_state["interrupted"]:
+                or objective_state["interrupted"] or interrupted_sessions:
             self.store.events.append("system.recovered", actor="system", target=self.runtime_id, payload=report)
         if purged_events:
             # Expired (e.g. affect) events were deleted; truncate the WAL so their page images

@@ -14,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
+from conftest import make_settings
 from jarvis.computer import ComputerError
+from jarvis.core import Jarvis
 from jarvis.contracts import ActionRequest, Origin
 
 
@@ -225,6 +227,18 @@ def test_execute_records_actions_and_observations(app):
     assert "echo" in stored["actions"][0]["action"]
 
 
+def test_an_allowlist_refusal_is_blocked_not_failed(app):
+    """Mission 014: `run sleep 2` produced a session with status `failed`.
+
+    Nothing was attempted — the program is not allow-listed — so the honest session status is
+    `blocked`, like a destructive command. `failed` stays reserved for work that actually ran.
+    """
+    report = app.computer.execute("run sleep 2")
+    assert report["status"] == "blocked"
+    assert "JARVIS_COMPUTER_PROGRAMS" in report["failure"]
+    assert app.computer.observations(report["session_id"])["session"]["status"] == "blocked"
+
+
 def test_execute_blocked_plan_creates_a_session_with_a_reason(app):
     report = app.computer.execute("take a screenshot of the desktop")
     assert report["status"] == "blocked" and "display" in report["failure"]
@@ -295,3 +309,33 @@ def test_computer_api_and_cli(app_factory, capsys):
         httpd.shutdown()
         httpd.server_close()
         thread.join(5)
+
+
+def test_a_session_left_running_by_a_killed_process_is_marked_interrupted(tmp_path):
+    """Mission 014: SIGKILL during `computer run` left the session 'running' forever.
+
+    Nothing claimed success, but a record that says "running" with no process behind it is not
+    truthful either. Startup recovery marks the session and its actions interrupted, exactly like
+    interrupted operations and objectives, and never resumes them.
+    """
+    home = tmp_path / "home"
+    app = Jarvis(make_settings(home))
+    try:
+        with app.store.write() as db:
+            db.execute("INSERT INTO computer_sessions(id, request, plan_json, status, started_at,"
+                       " adapter_count) VALUES ('cmp_killed','run python3 x','{}','running',"
+                       "'2020-01-01T00:00:00+00:00',1)")
+            db.execute("INSERT INTO computer_actions(session_id, adapter, action, status, started_at)"
+                       " VALUES ('cmp_killed','cli','python3 x','running','2020-01-01T00:00:00+00:00')")
+    finally:
+        app.close()
+
+    reopened = Jarvis(make_settings(home))
+    try:
+        assert "cmp_killed" in reopened.recovery["interrupted_computer_sessions"]
+        session = reopened.computer.sessions()[0]
+        assert session["status"] == "interrupted" and session["finished_at"]
+        action = reopened.computer.observations("cmp_killed")["actions"][0]
+        assert action["status"] == "interrupted" and action["verified"] is False
+    finally:
+        reopened.close()
