@@ -132,10 +132,29 @@ def build_parser() -> argparse.ArgumentParser:
     ops = sub.add_parser("ops", help="List operations"); ops.add_argument("--status")
     appr = sub.add_parser("approve", help="Approve a proposed operation"); appr.add_argument("id", type=int)
     deny = sub.add_parser("deny", help="Deny a proposed operation"); deny.add_argument("id", type=int)
-    sub.add_parser("capabilities", help="What JARVIS can and cannot do right now")
+    capp = sub.add_parser("capabilities", help="What JARVIS can and cannot do right now")
+    capp.add_argument("--registry", action="store_true",
+                      help="Unified capability registry (same fields for every subsystem and tool)")
+    capp.add_argument("--out", default=None, help="With --registry: write the JSON report here")
     sub.add_parser("identity", help="Persistent identity and runtime history")
     sub.add_parser("state", help="Operational state for debugging")
     sub.add_parser("doctor", help="Integrity, schema, backups and configuration checks")
+    dgp = sub.add_parser("diagnostics", help="One aggregated health report across every subsystem")
+    dgp.add_argument("--out", default=None, help="Write the full JSON report here")
+    dgp.add_argument("--full", action="store_true", help="Print the full report, not the summary")
+    upp = sub.add_parser("up", help="Start the product: API, dashboard, scheduler and proactive runtime")
+    upp.add_argument("--host"); upp.add_argument("--port", type=int)
+    upp.add_argument("--open", action="store_true", help="Open the dashboard in this machine's browser")
+    upp.add_argument("--no-runtime", action="store_true", help="Serve without starting the proactive runtime")
+    upp.add_argument("--interval", type=float, default=30.0, help="Seconds between runtime ticks")
+    uip = sub.add_parser("ui", help="Print (or open) the dashboard link for a running service")
+    uip.add_argument("--host"); uip.add_argument("--port", type=int)
+    uip.add_argument("--open", action="store_true")
+    bkp = sub.add_parser("backup", help="Take a consistent snapshot of the local database")
+    bkp.add_argument("--out", default=None, help="Destination file (default: <home>/backups/)")
+    rsp = sub.add_parser("restore", help="Replace the database from a validated backup")
+    rsp.add_argument("path", help="Backup file created by `jarvis backup`")
+    rsp.add_argument("--yes", action="store_true", help="Confirm the replacement (a safety copy is kept)")
     evalp = sub.add_parser("eval", help="Run fixed evaluations").add_subparsers(dest="action", required=True)
     er = evalp.add_parser("retrieval"); er.add_argument("--fixture", default="evals/retrieval_v1.json"); er.add_argument("--out")
     eo = evalp.add_parser("objectives", help="Run the objective-driven autonomy scenarios")
@@ -154,11 +173,15 @@ def build_parser() -> argparse.ArgumentParser:
     evv.add_argument("--out", default=None, help="Write the JSON report here")
     evm = evalp.add_parser("monitor", help="Measure monitoring, attention, events, notifications and the runtime")
     evm.add_argument("--out", default=None, help="Write the JSON report here")
+    evi = evalp.add_parser("integration", help="Run the integrated workflows A-F across subsystems")
+    evi.add_argument("--out", default=None, help="Write the JSON report here")
     eva = evalp.add_parser("runtime-acceptance", help="Run the integrated acceptance scenarios A-I")
     eva.add_argument("--out", default=None, help="Write the JSON report here")
     eap = evalp.add_parser("acceptance", help="Run the integrated acceptance scenarios A-G")
     eap.add_argument("--out", default=None, help="Write the JSON report here")
     serve = sub.add_parser("serve"); serve.add_argument("--host"); serve.add_argument("--port", type=int)
+    serve.add_argument("--no-runtime", action="store_true",
+                       help="Do not start the proactive runtime in this process")
     # Consolidated subsystems (bbff branch)
     pair = sub.add_parser("pair", help="Manage device pairing (scoped tokens)").add_subparsers(dest="action", required=True)
     pc = pair.add_parser("code"); pc.add_argument("--label", default="device"); pc.add_argument("--platform", default="pc")
@@ -252,16 +275,122 @@ def _export(app: Jarvis) -> dict[str, Any]:
             "tasks": app.store.list_tasks(), "preferences": app.store.memory.preferences()}
 
 
+def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start_runtime: bool,
+                 open_browser: bool, enable_runtime: bool, runtime_interval: float = 30.0) -> None:
+    """Run the local product in one foreground process: API, dashboard, scheduler, runtime.
+
+    Ctrl+C (or SIGTERM from a service manager) stops the runtime loop, the scheduler and the HTTP
+    server in that order. Stopping the process is **not** the kill switch: the persisted
+    ``runtime.enabled`` flag is left untouched unless the owner stops it explicitly, so a restart
+    resumes proactive work instead of silently disabling it.
+    """
+    import signal
+    import socket
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from .api import load_or_create_token, make_handler
+    from .egress import GUARD
+    from .redact import register_secret
+    from .scheduler import start_background
+
+    token, token_path = load_or_create_token(settings.home)
+    register_secret(token)
+    server_class = ThreadingHTTPServer
+    if ":" in host:                       # IPv6 loopback literal (::1) needs an IPv6 socket
+        server_class = type(
+            "ThreadingHTTPServerV6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
+    server = server_class((host, port), make_handler(app, token=token))
+    shown = f"[{host}]" if ":" in host else host
+    base = f"http://{shown}:{port}"
+
+    runtime_thread = None
+    if enable_runtime:
+        app.runtime.start()
+    runtime_running = start_runtime and app.runtime.enabled
+    if runtime_running:
+        def _runtime_loop() -> None:
+            try:
+                app.runtime.run_forever(interval=runtime_interval)
+            except Exception as exc:  # noqa: BLE001 - the service must outlive a runtime fault
+                print(f"runtime stopped unexpectedly: {type(exc).__name__}", flush=True)
+
+        runtime_thread = threading.Thread(target=_runtime_loop, name="jarvis-runtime", daemon=True)
+        runtime_thread.start()
+
+    scheduler_thread, stop_scheduler = start_background(app.scheduler, settings.scheduler_interval)
+
+    # The token is printed in the URL only on an interactive terminal. Under a service manager
+    # (systemd, Termux services) stdout goes to a journal that may outlive the session, so the
+    # URL stays clean there and the owner pastes the token from the owner-only file instead.
+    interactive = sys.stdout.isatty()
+    dashboard = f"{base}/ui#token={token}" if interactive else f"{base}/ui"
+    print(f"JARVIS v{__version__} — local service", flush=True)
+    print(f"  Dashboard  {dashboard}", flush=True)
+    if not interactive:
+        print("  Token      read it from the Token file below and paste it into the dashboard",
+              flush=True)
+    print(f"  API        {base}/v1/status  (GET /health needs no token)", flush=True)
+    print(f"  Data       {settings.home}", flush=True)
+    print(f"  Workspace  {settings.workspace}", flush=True)
+    print(f"  AI model   {'configured: ' + app.provider.name if app.provider else 'none — deterministic responses only'}",
+          flush=True)
+    print(f"  Runtime    {'active every ' + f'{runtime_interval:g}s' if runtime_running else 'paused (kill switch)'}",
+          flush=True)
+    print(f"  Scheduler  {'every ' + f'{settings.scheduler_interval:g}s' if settings.scheduler_interval > 0 else 'disabled'}",
+          flush=True)
+    print(f"  Egress     default-deny, {len(GUARD.policy()['declared_services'])} declared services", flush=True)
+    print(f"  Token file {token_path} (owner-only; delete it to rotate)", flush=True)
+    print("  Stop       Ctrl+C — leaves the runtime kill switch where you set it", flush=True)
+
+    if open_browser:
+        try:
+            import webbrowser
+
+            webbrowser.open(f"{base}/ui#token={token}")
+        except Exception:  # noqa: BLE001 - a headless host simply has no browser
+            print("  (no browser available here; open the Dashboard link on this machine)", flush=True)
+
+    def _terminate(signum, frame):  # noqa: ARG001 - signal handler signature
+        raise KeyboardInterrupt
+
+    try:
+        signal.signal(signal.SIGTERM, _terminate)
+    except (ValueError, OSError):        # not the main thread, or unsupported platform
+        pass
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping…", flush=True)
+    finally:
+        app.runtime.request_stop()
+        if runtime_thread is not None:
+            runtime_thread.join(timeout=10)
+        stop_scheduler.set()
+        scheduler_thread.join(timeout=5)
+        server.server_close()
+        print("Stopped. Data is committed; start again with `jarvis up`.", flush=True)
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         settings = Settings.load()
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from None
-    if args.command == "serve":
+    if args.command in {"serve", "up"}:
         host, port = args.host or settings.host, args.port or settings.port
         if host not in {"127.0.0.1", "::1", "localhost"}:
             raise SystemExit("Refusing non-loopback bind: the API has no TLS and must stay on this device.")
+    if args.command == "restore":
+        from .backup import restore_backup
+
+        try:
+            _print(restore_backup(settings.home, Path(args.path), confirm=args.yes))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Restore failed: {exc}") from None
+        return
     if args.command == "eval" and args.action == "retrieval":
         from .evaluation import run_retrieval_eval
         report = run_retrieval_eval(Path(args.fixture))
@@ -302,6 +431,15 @@ def main(argv: list[str] | None = None) -> None:
             write_monitor_report(report, Path(args.out))
         _print({"suite": report["suite"], "metrics": report["metrics"],
                 "scenarios": [{k: s[k] for k in ("id", "family", "execution", "passed", "detail")}
+                              for s in report["scenarios"]], "out": args.out})
+        return
+    if args.command == "eval" and args.action == "integration":
+        from .integration_eval import run_integration_eval, write_report as write_integration_report
+        report = run_integration_eval()
+        if args.out:
+            write_integration_report(report, Path(args.out))
+        _print({"suite": report["suite"], "metrics": report["metrics"],
+                "scenarios": [{k: s[k] for k in ("id", "title", "execution", "passed", "detail")}
                               for s in report["scenarios"]], "out": args.out})
         return
     if args.command == "eval" and args.action == "runtime-acceptance":
@@ -698,6 +836,14 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
         _print(to_dict(app.tools.approve(args.id, approved_by="user:cli")))
     elif args.command == "deny":
         _print(to_dict(app.tools.deny(args.id)))
+    elif args.command == "capabilities" and args.registry:
+        from .registry import registry_report
+
+        report = registry_report(app)
+        if args.out:
+            Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n",
+                                      encoding="utf-8")
+        _print(report)
     elif args.command == "capabilities":
         _print(app.capabilities())
     elif args.command == "identity":
@@ -799,41 +945,40 @@ def _dispatch(app: Jarvis, args: argparse.Namespace, settings: Settings) -> None
         else:
             _print(app.plan_executor.execute(args.plan_id).to_dict())
     elif args.command == "serve":
-        import socket
-        from http.server import ThreadingHTTPServer
-
+        _run_service(app, settings, host=args.host or settings.host, port=args.port or settings.port,
+                     start_runtime=not args.no_runtime, open_browser=False,
+                     enable_runtime=False, runtime_interval=30.0)
+    elif args.command == "up":
+        _run_service(app, settings, host=args.host or settings.host, port=args.port or settings.port,
+                     start_runtime=not args.no_runtime, open_browser=args.open,
+                     enable_runtime=True, runtime_interval=args.interval)
+    elif args.command == "ui":
         from .api import load_or_create_token
-        from .egress import GUARD
-        from .scheduler import start_background
-        from .redact import register_secret
-        host, port = args.host or settings.host, args.port or settings.port
-        token, token_path = load_or_create_token(settings.home)
-        register_secret(token)
-        server_class = ThreadingHTTPServer
-        if ":" in host:                       # IPv6 loopback literal (::1) needs an IPv6 socket
-            server_class = type("ThreadingHTTPServerV6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
-        server = server_class((host, port), make_handler(app, token=token))
-        shown = f"[{host}]" if ":" in host else host
-        print(f"JARVIS v{__version__} listening on http://{shown}:{port}", flush=True)
-        print(f"Requests (except GET /health) need 'Authorization: Bearer <token>'. The token is stored in "
-              f"{token_path}, readable only by your user account; delete the file to rotate it.", flush=True)
-        print(f"Egress guard installed: default-deny, {len(GUARD.policy()['declared_services'])} declared services.", flush=True)
-        scheduler_thread, stop_scheduler = start_background(app.scheduler,
-                                                            settings.scheduler_interval)
-        if settings.scheduler_interval > 0:
-            print(f"Scheduler ticking every {settings.scheduler_interval:g}s; "
-                  f"{len(app.scheduler.schedules.list())} schedule(s) stored.", flush=True)
-        else:
-            print("Scheduler background loop disabled (JARVIS_SCHEDULER_INTERVAL=0).", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            stop_scheduler.set()
-            scheduler_thread.join(timeout=5)
-            server.server_close()
 
+        token, token_path = load_or_create_token(settings.home)
+        host, port = args.host or settings.host, args.port or settings.port
+        shown = f"[{host}]" if ":" in host else host
+        interactive = sys.stdout.isatty()
+        url = f"http://{shown}:{port}/ui" + (f"#token={token}" if interactive else "")
+        _print({"dashboard": url, "token_file": str(token_path),
+                "api": f"http://{shown}:{port}/v1/status",
+                "note": "start `jarvis up` first if nothing is listening; paste the token from token_file "
+                        "if the link has no fragment (stdout is not a terminal)"})
+        if args.open:
+            import webbrowser
+            webbrowser.open(f"http://{shown}:{port}/ui#token={token}")
+    elif args.command == "diagnostics":
+        from .diagnostics import diagnose, summarise
+
+        report = diagnose(app)
+        if args.out:
+            Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n",
+                                      encoding="utf-8")
+        _print(report if args.full else summarise(report))
+    elif args.command == "backup":
+        from .backup import create_backup
+
+        _print(create_backup(store, Path(args.out) if args.out else None))
 
 if __name__ == "__main__":
     main()

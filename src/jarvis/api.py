@@ -49,13 +49,33 @@ from .tools import ToolError, UnknownOperation
 # --------------------------------------------------------------------------------------
 PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/health"),
+    ("GET", "/"),                     # redirects to the dashboard shell
+    ("GET", "/ui"),                   # static shell only; it renders no data without a token
+    ("GET", "/ui/"),
+    ("GET", "/ui/app.js"),
+    ("GET", "/ui/styles.css"),
+    ("GET", "/ui/favicon.svg"),
     ("POST", "/v1/pairing"),          # a device redeems a single-use code; throttled in auth.py
 })
+
+#: Fixed asset map for the owner dashboard. A whitelist (not a path join) is what makes directory
+#: traversal impossible: a request for anything else is simply not public and needs a token.
+UI_ROOT = Path(__file__).resolve().parent / "ui"
+UI_ASSETS: dict[str, tuple[str, str]] = {
+    "/ui": ("index.html", "text/html; charset=utf-8"),
+    "/ui/": ("index.html", "text/html; charset=utf-8"),
+    "/ui/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/ui/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/ui/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+UI_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+          "connect-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'")
 
 _GET_SCOPES: dict[str, str] = {
     "/v1/status": manifests.SCOPE_STATUS_READ,
     "/v1/state": manifests.SCOPE_STATUS_READ,
     "/v1/capabilities": manifests.SCOPE_STATUS_READ,
+    "/v1/diagnostics": manifests.SCOPE_STATUS_READ,
     "/v1/manifests": manifests.SCOPE_MANIFESTS_READ,
     "/v1/projects": manifests.SCOPE_TASKS_READ,
     "/v1/tasks": manifests.SCOPE_TASKS_READ,
@@ -70,7 +90,7 @@ _GET_SCOPES: dict[str, str] = {
     "/v1/objectives": manifests.SCOPE_PLANS_READ,
     "/v1/schedules": manifests.SCOPE_PLANS_READ,
     "/v1/clients": manifests.SCOPE_CLIENTS_READ,
-    "/v1/audio/capabilities": manifests.SCOPE_STATUS_READ,
+    "/v1/audio/capabilities": manifests.SCOPE_AUDIO_CAPTURE,
     "/v1/models": manifests.SCOPE_STATUS_READ,
     "/v1/pipeline/runs": manifests.SCOPE_STATUS_READ,
     "/v1/memory/items": manifests.SCOPE_MEMORY_READ,
@@ -226,15 +246,69 @@ def make_handler(app: "Jarvis", *, token: str):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _send_bytes(self, status: int, raw: bytes, content_type: str,
+                        headers: dict[str, str] | None = None) -> None:
+            self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _serve_ui(self, path: str) -> bool:
+            if path == "/":
+                self.send_response(302)
+                self.send_header("Location", "/ui")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return True
+            asset = UI_ASSETS.get(path)
+            if asset is None:
+                return False
+            name, content_type = asset
+            try:
+                raw = (UI_ROOT / name).read_bytes()
+            except OSError:
+                self._send(500, {"error": "ui_asset_missing"})
+                return True
+            self._send_bytes(200, raw, content_type, {
+                "Content-Security-Policy": UI_CSP,
+                "X-Frame-Options": "SAMEORIGIN",
+                "Referrer-Policy": "no-referrer",
+            })
+            return True
+
+        def _trusted_proxy_host(self, host: str) -> bool:
+            """True for a Host explicitly allowed by JARVIS_TRUSTED_HOST_SUFFIXES.
+
+            Off by default: the server is loopback-only. This exists so the owner can front the
+            dashboard with a reverse proxy they control (for example a per-session preview URL)
+            without weakening the loopback default or accepting arbitrary Host headers.
+            """
+            suffixes = tuple(getattr(app.settings, "trusted_host_suffixes", ()) or ())
+            if not suffixes:
+                return False
+            bare = host.split(":")[0].strip("[]").lower()
+            return any(bare.endswith(suffix.lower()) and len(bare) > len(suffix)
+                       for suffix in suffixes)
+
         def _origin_ok(self) -> bool:
             host = _host_only(self.headers.get("Host", ""))
-            if host not in LOOPBACK_HOSTS:
+            allowed = host in LOOPBACK_HOSTS or self._trusted_proxy_host(host)
+            if not allowed:
                 self._send(403, {"error": "forbidden_host"})
                 return False
             origin = self.headers.get("Origin")
             if origin is not None:
                 parsed = urllib.parse.urlparse(origin)
-                if parsed.scheme not in {"http", "https"} or (parsed.hostname or "") not in LOOPBACK_HOSTS - {"[::1]"}:
+                origin_host = (parsed.hostname or "")
+                same_site = origin_host in LOOPBACK_HOSTS - {"[::1]"} or self._trusted_proxy_host(origin_host)
+                if parsed.scheme not in {"http", "https"} or not same_site:
                     self._send(403, {"error": "forbidden_origin"})
                     return False
             return True
@@ -308,6 +382,12 @@ def make_handler(app: "Jarvis", *, token: str):
             query = urllib.parse.parse_qs(url.query)
             path = url.path
             try:
+                if self._serve_ui(path):
+                    return
+                if path == "/v1/diagnostics":
+                    from .diagnostics import diagnose
+
+                    return self._send(200, diagnose(app))
                 if path == "/health":
                     return self._send(200, {"ok": True, "version": __version__, "mode": "local"})
                 if path == "/v1/status":
@@ -359,8 +439,18 @@ def make_handler(app: "Jarvis", *, token: str):
                 if path == "/v1/clients":
                     return self._send(200, [c.to_dict() for c in app.auth.list_clients()])
                 if path == "/v1/audio/capabilities":
-                    return self._send(200, {"asr": False, "tts": False,
-                                            "reason": "speech adapters not implemented in this build"})
+                    from .voice_io import summarise_voice
+
+                    inventory = summarise_voice(app.settings)
+                    return self._send(200, {
+                        "asr": inventory["components"]["recognition"]["available"],
+                        "tts": inventory["components"]["synthesis"]["available"],
+                        "microphone": inventory["components"]["microphone"]["available"],
+                        "engines": inventory.get("engines", {}),
+                        "adapter": inventory["components"]["recognition"]["name"],
+                        "reason": inventory.get("reason", ""),
+                        "note": "local adapters only; nothing is uploaded",
+                    })
                 if path == "/v1/models":
                     gateway = getattr(app, "gateway", None)
                     if gateway is None:

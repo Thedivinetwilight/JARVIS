@@ -759,3 +759,38 @@ def describe_voice(settings: Any = None) -> dict[str, Any]:
             "privacy": {"local_only": True, "retain_audio_default": False,
                         "capture_is_explicit": True, "audio_is_untrusted": True},
             "note": "voice is an input modality; it never grants permissions"}
+
+
+def summarise_voice(settings: Any) -> dict[str, Any]:
+    """A flat, comparable view of the voice stack for diagnostics, the registry and the API.
+
+    ``describe_voice`` deliberately keeps every adapter (so a user can see *which* binary is
+    missing). Callers that need one boolean per component use this view instead, and the reason
+    names the adapters that are absent rather than hiding them.
+    """
+    inventory = describe_voice(settings)
+    components: dict[str, dict[str, Any]] = {}
+    for group in ("microphone", "recognition", "synthesis"):
+        adapters = inventory[group]
+        chosen = next((name for name, info in adapters.items() if info["available"]), None)
+        reasons = [f"{name}: {info['reason']}" for name, info in adapters.items() if not info["available"]]
+        components[group] = {
+            "available": chosen is not None,
+            "name": chosen or next(iter(adapters), "none"),
+            "adapters": adapters,
+            "reason": "" if chosen else "; ".join(reasons),
+        }
+    available = all(part["available"] for part in components.values())
+    missing = [name for name, part in components.items() if not part["available"]]
+    return {
+        "available": available,
+        "reason": "" if available else "voice is unavailable: " + ", ".join(missing) + " not found",
+        "components": components,
+        "engines": {group: {name: info["available"] for name, info in inventory[group].items()}
+                    for group in ("microphone", "recognition", "synthesis")},
+        "vad": inventory["vad"],
+        "privacy": inventory["privacy"],
+        "activation": {"capture": "explicit owner action", "wake_word": "not implemented",
+                       "runtime_voice": "notification delivery only, when a synthesiser exists"},
+        "note": inventory["note"],
+    }

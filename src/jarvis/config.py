@@ -98,6 +98,8 @@ class Settings:
     search_api_key: str = field(default="", repr=False)
     search_github: bool = False
     computer_programs: str = ""    # allow-list for CLI control (comma-separated bare names)
+    # --- Mission 011: reverse-proxy allow-list for the owner dashboard (off by default) ---
+    trusted_host_suffixes: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, dotenv: Path | None = None) -> "Settings":
@@ -140,6 +142,7 @@ class Settings:
             search_url=os.getenv("JARVIS_SEARCH_URL", "").strip(),
             search_api_key=os.getenv("JARVIS_SEARCH_API_KEY", ""),
             search_github=_bool("JARVIS_SEARCH_GITHUB", False),
+            trusted_host_suffixes=_list("JARVIS_TRUSTED_HOST_SUFFIXES", ","),
             computer_programs=os.getenv("JARVIS_COMPUTER_PROGRAMS", "").strip(),
         )
 
@@ -157,4 +160,5 @@ class Settings:
                 "scheduler_interval": self.scheduler_interval,
                 "web_allowlist": list(self.web_allowlist),
                 "web_allow_loopback": self.web_allow_loopback,
-                "web_max_bytes": self.web_max_bytes, "web_timeout": self.web_timeout}
+                "web_max_bytes": self.web_max_bytes, "web_timeout": self.web_timeout,
+                "trusted_host_suffixes": list(self.trusted_host_suffixes)}

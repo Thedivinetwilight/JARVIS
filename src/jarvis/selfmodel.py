@@ -203,14 +203,20 @@ def capability_report(*, registry: "ToolRegistry", store: "Store", policy: "Poli
                           "ORDER BY started_at DESC LIMIT 1").fetchone()
     if last:
         provider_state["last_observed"] = dict(last)
-    from .voice import probe as voice_probe
-    voice = voice_probe()
-    interfaces = {"text": {"status": "available", "channels": ["cli", "repl", "api"]},
-                  "voice": {"status": "available" if voice.available else "unavailable", "adapter": "termux",
-                            "reason": voice.reason,
-                            "note": "verified with simulated Termux:API commands only, not on a real device"}}
+    from .voice_io import summarise_voice
+    voice = summarise_voice(settings)
+    interfaces = {
+        "text": {"status": "available", "channels": ["cli", "repl", "api", "dashboard"]},
+        "dashboard": {"status": "available", "route": "/ui",
+                      "note": "served by `jarvis up`; every view reads the same authenticated API"},
+        "voice": {"status": "available" if voice["available"] else "unavailable",
+                  "components": voice["components"],
+                  "reason": voice.get("reason", ""),
+                  "note": "local adapters only; capture is started explicitly by the owner"},
+        "proactive": {"status": "available",
+                      "note": "runtime daemon started by `jarvis up`; kill switch persisted in state_kv"},
+    }
     return {
-        "interfaces": interfaces,
         "kernel": {"cycle": "observe→interpret→appraise→retrieve→assess→plan→authorise→act→validate→respond→record",
                    "interpreter": "rules-v1 (deterministic)", "appraisal": "affect-rules-v1 (deterministic)",
                    "retrieval": "fts5-bm25 + recency/status ranking" if store.fts5 else "token-like fallback",
@@ -225,6 +231,7 @@ def capability_report(*, registry: "ToolRegistry", store: "Store", policy: "Poli
         "mission_006": list(MISSION_006),
         "mission_007": list(MISSION_007),
         "mission_008": list(MISSION_008),
+        "interfaces": interfaces,
         "workspace_access": {
             "roots": list(getattr(settings, "workspace_roots", ()) or [str(settings.workspace)]),
             "read_only": True,

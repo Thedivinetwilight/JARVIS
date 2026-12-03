@@ -227,8 +227,12 @@ class Jarvis:
                 "tools": self.tools.descriptions()}
 
     def capabilities(self) -> dict[str, Any]:
-        return capability_report(registry=self.tools, store=self.store, policy=self.policy, provider=self.provider,
-                                 settings=self.settings)
+        report = capability_report(registry=self.tools, store=self.store, policy=self.policy,
+                                   provider=self.provider, settings=self.settings)
+        from .registry import registry_report
+
+        report["registry"] = registry_report(self)
+        return report
 
     def _local_tts(self):
         """The best available local synthesiser, or None. Used only by explicit voice output."""
