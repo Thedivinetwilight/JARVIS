@@ -84,9 +84,14 @@ ids in `index.html` are referenced by `app.js`; there are **no dead controls**.
 | Settings | Forget token in this tab | clears the in-tab token, no backend call | returns the shell to the login state |
 | any | theme toggle | client only | no backend call by design |
 
-Twenty of these endpoints were then swept in one pass against the live service: **20 PASS, 0 FAIL,
-1 SKIP** (monitor toggle skipped in that sweep only because the sweep's own discovery used the wrong
-JSON path; it was exercised separately, above). A jsdom harness running the real `app.js` against the
+Twenty endpoints were then swept in one pass against the live service. The sweep printed
+**20 PASS / 2 FAIL / 1 SKIP**, and all three non-passes were defects in my own checker, not in the
+product: `/v1/objectives` returns `{"objective": {...}}` and `/v1/runtime/status` returns
+`{"enabled": …}`, while the checker looked for a top-level `id` and a `status`/`paused` key — both
+endpoints answered correctly, as the hand-checked rows above show; the monitor toggle was skipped
+because the sweep discovered sources through the wrong JSON path and was exercised separately. The
+same endpoints are covered by `tests/test_schedule_api.py`, `tests/test_api.py` and `test_ui.py`.
+A jsdom harness running the real `app.js` against the
 real service passed **12/12** checks (`token_from_fragment_unlocks_shell`,
 `health_chip_shows_real_health`, `objectives_view_shows_real_objective`,
 `objectives_view_shows_verification`, `memory_view_shows_stored_fact`, `activity_view_renders`,
