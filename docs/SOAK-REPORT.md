@@ -101,16 +101,21 @@ growth is linear in requests and that memory, threads and descriptors stay flat.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 0.00 | 31.3 | 31.3 | — | 3 | 7 | 612 | 0 | 0 | 0 | 0 |
 | 0.67 | 34.1 | 36.7 | 0.43 | 3 | 7 | 1344 | 125 | 125 | 0 | 4 |
+| 1.00 | 34.6 | 39.2 | 0.43 | 3 | 7 | 1648 | 188 | 188 | 0 | 6 |
 
 The checkpoint table is extended as the run progresses (1 h, 4 h, 8 h, 12 h, and the end of the
 run). Anything not in the table has not happened yet.
 
 ## What the run has shown so far
 
-* The service was up in every one of the samples; no request failed; no automatic restart occurred.
-* Resident memory moved from 31.3 MB to 34.1 MB in the first 40 minutes (125 requests, 0.43 % CPU) and has since stayed within
-  a 2 MB band (peak 36.7 MB). Thirty minutes is too short to call that a plateau — the 4 h and 8 h
-  checkpoints are what test for a slow leak.
+* The service was up in every one of the samples (121/121); no request failed; no automatic restart
+  occurred.
+* Resident memory moved from 31.3 MB to 34.6 MB in the first hour (+3.3 MB, peak 39.2 MB), and the
+  growth in the second half-hour (+0.4 MB) is smaller than in the first (+2.8 MB). An hour is not
+  enough to call that a plateau — the 4 h and 8 h checkpoints are what test for a slow leak.
+* Request latencies over the first hour (189 successful requests): median 61.4 ms, P95 163.4 ms,
+  P99 204.6 ms, max 228.2 ms — the same band as the dedicated performance run (REPORT-014 §J), on a
+  service that had been running for an hour.
 * Threads (3) and file descriptors (7) are constant, which is what an unbounded-handler or
   connection leak would move first.
 * The only tracebacks in the service log are client disconnects from the driver's deliberately
