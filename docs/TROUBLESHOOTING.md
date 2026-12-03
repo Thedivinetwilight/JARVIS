@@ -70,7 +70,7 @@ is `warning` or `error` and each issue names the area.
 | Home directory is `0755` after moving from an older install | Created before owner-only defaults | `jarvis doctor --fix-permissions` tightens the home to `0o700` and the database files to `0o600` |
 | Interrupted operation | Process died mid-operation | Expected: outcome is marked unknown and never retried as success. Decide manually with `jarvis ops` |
 | Upgrade left old schema | Migrations run at startup | `jarvis doctor` shows `migration_at_startup`; the previous database was backed up automatically |
-| Disk grows | Tick/event bookkeeping; growth is small and measurable | `jarvis diagnostics` shows DB size; `jarvis backup` then prune old backups if needed |
+| Disk grows | Every request writes events, an episodic memory row and journal rows; events and memories are only purged when they carry an `expires_at` (affect data does, ordinary turns do not) | `jarvis diagnostics` shows the database size. Measured in Mission 014: about **1.5 MB per 100 requests** (634 events, 76 memory rows after 89 requests). There is no automatic retention for episodic turns in `1.0.0rc1`, so a continuously used instance grows linearly with traffic. Compact deliberately, with the service stopped: `jarvis backup`, then `sqlite3 "$JARVIS_HOME/jarvis.sqlite3" 'VACUUM;'` (or re-create from a backup). Deleting `JARVIS_HOME` throws away all memories — export first with `jarvis memory export --out memories.json` |
 
 ## Getting a bug report together
 

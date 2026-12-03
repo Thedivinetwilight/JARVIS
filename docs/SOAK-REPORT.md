@@ -69,3 +69,52 @@ For the intended deployment (one owner, one machine, intermittent conversation, 
 the service is idle almost all the time: 0.05 % CPU and 32 MB RSS at rest, ~40 ms of work per tick.
 The next measurement that matters is a multi-day run on the target host, including its notification
 channels and (if configured) model provider.
+
+# Mission 014 — continuous soak (24 h target)
+
+This run is deliberately different from the `jarvis.soak` runs above: it is **not** a synthetic tick
+loop. A real service (`python3 -m jarvis up --port 8820 --interval 60`) is driven over HTTP by a
+separate workload process every 20 s with the sort of traffic an owner generates (conversation,
+recall, memory writes, memory search, objective creation and execution, workspace reads, schedule
+ticks, diagnostics, dashboard views, invalid requests, interrupted requests and short bursts). A
+third process samples `/proc` and the database every 30 s.
+
+* Service: `JARVIS_HOME=/tmp/m14/home`, `JARVIS_WORKSPACE=/tmp/m14/ws`, network disabled, no model.
+* Raw data: `/tmp/m14/metrics.jsonl` (sampler), `/tmp/m14/workload.jsonl` (driver), service log
+  `/tmp/m14/logs/service.log`, driver log `/tmp/m14/logs/workload.log`.
+* Machine: 2 vCPU, 4.1 GB RAM, 20.3 GB free disk, Linux 6.1.158+ container, Python 3.11.2. This is
+  the machine the work ran on, not an owner workstation.
+
+**Build under test:** the service was started at `16:32:46Z`, *before* the seven Mission-014 fixes
+were written. It therefore runs `7129302`. The fixed build was validated separately (crash,
+autonomy, offline and performance harnesses plus the full suite); no soak number here is attributed
+to the fixed build.
+
+## Checkpoints
+
+`h` is elapsed time; CPU is the average over the preceding hour (or since the previous checkpoint);
+`db` is the main database file size; `reqs/ok/fail` are the driver's own counters. The workload
+writes a memory about twice a minute, so the database is expected to grow; what matters is that the
+growth is linear in requests and that memory, threads and descriptors stay flat.
+
+| h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | ok | fail | tracebacks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0.00 | 31.3 | 31.3 | — | 3 | 7 | 612 | 0 | 0 | 0 | 0 |
+| 0.67 | 34.1 | 36.7 | 0.43 | 3 | 7 | 1344 | 125 | 125 | 0 | 4 |
+
+The checkpoint table is extended as the run progresses (1 h, 4 h, 8 h, 12 h, and the end of the
+run). Anything not in the table has not happened yet.
+
+## What the run has shown so far
+
+* The service was up in every one of the samples; no request failed; no automatic restart occurred.
+* Resident memory moved from 31.3 MB to 34.1 MB in the first 40 minutes (125 requests, 0.43 % CPU) and has since stayed within
+  a 2 MB band (peak 36.7 MB). Thirty minutes is too short to call that a plateau — the 4 h and 8 h
+  checkpoints are what test for a slow leak.
+* Threads (3) and file descriptors (7) are constant, which is what an unbounded-handler or
+  connection leak would move first.
+* The only tracebacks in the service log are client disconnects from the driver's deliberately
+  interrupted requests (Mission 013 R6, fixed in the candidate build; see `docs/REPORT-014.md` §I).
+  They are logged with timestamps and none of them corresponds to a failed request.
+* Database growth is linear with traffic (≈1.5 MB per 100 requests), not with time — the sampler
+  records both size and request count so the two can be separated.
