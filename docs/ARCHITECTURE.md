@@ -164,6 +164,33 @@ identical to text. Audio is never stored by default; sessions and turns are.
 with a lease, persisted tick state and a kill switch. Classification, dedup, priority and routing are
 deterministic; a model is reachable only through an escalated bounded objective, capped per hour.
 
+## Owner interface and service model (Mission 011, schema 12)
+
+`jarvis up` is one foreground process with three kinds of threads:
+
+```
+HTTP server threads ── /ui (static shell) + /v1/* (authenticated JSON)
+scheduler thread   ── due schedules → objectives
+runtime thread     ── tick: scheduler → monitors → events → notifications → objective watch
+```
+
+* The dashboard (`src/jarvis/ui/`: HTML, CSS, ES2020, no build step) is served from a **fixed asset
+  whitelist**; the public shell contains no owner data and no token. Every view calls the same
+  authenticated API as the CLI.
+* `serve` runs the runtime only when `runtime.enabled` is true; `up` enables it (explicit owner
+  intent). SIGTERM stops the runtime loop, then the scheduler, then the server, and does **not**
+  change the kill switch.
+* The token is printed in the dashboard URL only when stdout is a terminal; under a service manager
+  the URL is clean and the owner pastes the token from the 0600 file.
+
+## Capability registry and diagnostics (Mission 011)
+
+`src/jarvis/registry.py` builds one list of 54 capabilities (19 subsystems + 35 tools) with the same
+twelve fields and a **live** status; `src/jarvis/diagnostics.py` aggregates runtime, scheduler,
+objectives, memory, monitors, notifications, attention, voice, registry, resources, failures and
+recovery into one report with issue severities. Both are exposed through the CLI, the API and the
+dashboard, so there is one answer rather than four partial ones.
+
 ## Deliberate non-goals in this milestone
 No arbitrary shell execution, browser automation, background self-modification, financial
 actions, actuator commands or autonomy levels 4–5. In the objective layer specifically: no web

@@ -1,5 +1,28 @@
 # Security model and current limits
 
+## Mission 011/012 additions and audit
+
+A full audit against the real code paths is in [SECURITY-AUDIT.md](SECURITY-AUDIT.md). New surface and
+controls since 0.9.0:
+
+- **Dashboard (`/ui`).** Static shell only: no owner data, no token. Assets come from a fixed
+  whitelist, so path traversal cannot reach source files. CSP `default-src 'self'` (no inline script,
+  no eval, no third-party origin), `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`,
+  `Cache-Control: no-store`. The token lives in `sessionStorage` for one tab, never in
+  `localStorage`; it can arrive in the URL fragment, which browsers do not send to the server.
+- **Trusted proxy hosts.** `JARVIS_TRUSTED_HOST_SUFFIXES` is off by default and only widens `Host`
+  acceptance for an explicitly named suffix; `Origin` must still be same-site and the bearer token is
+  always required. This exists so the owner can put the dashboard behind a reverse proxy without
+  binding JARVIS to a non-loopback address.
+- **Token printing.** The API token is included in the printed dashboard URL only when stdout is a
+  terminal; under systemd/Termux the URL stays clean and the token is read from its 0600 file. A test
+  asserts the token never appears in piped output.
+- **New routes.** `/v1/diagnostics` requires `status.read`; `/v1/audio/capabilities` now requires
+  `audio.capture` (the scope of the client that uses it) and reports the live inventory.
+- **Failures are contained.** Twelve failure-injection tests cover model, database, monitor,
+  scheduler, research, computer, perception, voice, notifications, egress, workspace and interrupted
+  operations; none produced a false success.
+
 ## Controls (implemented and tested)
 - **Network off by default.** Remote model endpoints are only used when
   `JARVIS_NETWORK_ENABLED=true`; plain-http endpoints are allowed only on loopback;

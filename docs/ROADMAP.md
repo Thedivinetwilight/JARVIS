@@ -105,6 +105,27 @@ Ordered by dependencies, usefulness, risk and cost.
 - Backup retention and encryption; offer to remove pre-migration backups after a forget.
 - Enable FTS5 `secure-delete` once SQLite ≥ 3.42 can be required (R8).
 
+### M11 — Unified integration (2026-12-03, schema 12)
+One capability registry (54 entries, live statuses), one aggregated diagnostics report, and the
+owner interface that was missing: a six-view local dashboard served by the product. `jarvis up`
+starts API + dashboard + scheduler + runtime; `serve` respects the kill switch. Six integrated
+workflows A–F (`jarvis eval integration`). See `docs/MISSION-011.md`, `docs/PRODUCT.md`.
+
+### M12 — Hardening, product experience and release (2026-12-03, schema 12)
+Security audit against real paths (one honesty defect fixed, one 500 fixed, token no longer printed
+to logs), twelve failure-injection tests, restart/persistence and kill-switch verification, measured
+idle resources and a 5-minute soak, packaged wheel + per-user installer + systemd/Termux units,
+backup/restore, and documentation. Released as **1.0.0rc1**, a release candidate. See
+`docs/MISSION-012.md`, `docs/SECURITY-AUDIT.md`, `docs/SOAK-REPORT.md`.
+
+### Remaining before 1.0.0
+1. 24–72 h soak on the target host (tool: `python -m jarvis.soak`).
+2. Voice verified with real microphone/ASR/TTS hardware.
+3. Dashboard reviewed in a desktop browser (this environment has no browser binary).
+4. systemd/Termux unit run as a service on the target host.
+5. Owner decision on merging PR #3; publish an artifact if distribution is wanted.
+6. Optional: vision model, semantic embeddings, native desktop shell (R9 remains partially open).
+
 ## Not planned without new justification
 Training a foundation model; autonomy levels 4–5; arbitrary shell execution by the
 model; financial or physical actuation; multi-agent decomposition.

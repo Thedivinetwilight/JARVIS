@@ -1,0 +1,31 @@
+# JARVIS as a per-user systemd service.
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp scripts/jarvis.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now jarvis.service
+#   journalctl --user -u jarvis.service -f
+#
+# `jarvis up` starts the API, the dashboard, the scheduler and the proactive runtime.
+# Stopping the unit is not the kill switch: state (including runtime.enabled) is preserved.
+[Unit]
+Description=JARVIS local service and proactive runtime
+Documentation=file://%h/.local/share/jarvis/README.md
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jarvis up --port 8765 --interval 30
+Restart=on-failure
+RestartSec=5
+# Keep personal data private even if the service manager is shared.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.jarvis
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

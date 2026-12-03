@@ -6,13 +6,13 @@ record of everything it does, and picks up where you left off. Standard library 
 Python 3.10–3.13 (CI matrix green); designed to run on a laptop or Android/Termux (not yet run
 there — see STATUS).
 
-> Release: **0.9.0 — Genesis 0.1**, built on Core v0.2, with Missions 001–010 (consolidation,
+> Release: **1.0.0rc1 — Genesis 0.1**, built on Core v0.2, with Missions 001–012 (consolidation,
 > objectives, grounding, cognitive pipeline, persistent memory, research, digital control,
-> perception, local voice, always-on proactive runtime), schema version 12.
-> This is a tested foundation, not a claim of general intelligence or of feelings.
+> perception, local voice, always-on proactive runtime, unified integration and hardening),
+> schema version 12. **This is a release candidate, not a 1.0.0 claim** — see
+> [docs/REPORT-011-012.md](docs/REPORT-011-012.md) for what is verified and what is not.
 > Without a language model JARVIS still works (deterministically); with one configured it
-> can also hold free-form conversation. See [docs/STATUS.md](docs/STATUS.md) for exactly
-> what is verified.
+> can also hold free-form conversation. See [docs/STATUS.md](docs/STATUS.md).
 
 ## What it does today
 - **Continuity:** persistent identity, sessions, and an experience log; `where were we?`
@@ -95,8 +95,15 @@ there — see STATUS).
 python -m venv .venv && . .venv/bin/activate      # Termux can use its own Python
 python -m pip install -e ".[dev]"
 cp .env.example .env                               # optional; defaults are local + offline
-python -m jarvis chat
+jarvis up                                          # API + dashboard + scheduler + runtime
 ```
+`jarvis up` prints a dashboard link such as `http://127.0.0.1:8765/ui#token=…` (the token is
+printed only on a terminal; otherwise read `~/.jarvis/api_token`). The dashboard has Conversation,
+Objectives, Memory, Activity, System and Settings views, all driven by the same API. Prefer the
+terminal? `jarvis chat` gives the same agent without a browser. See
+[docs/INSTALLATION.md](docs/INSTALLATION.md) and [docs/PRODUCT.md](docs/PRODUCT.md).
+
+```bash
 ```
 you › goal: build the irrigation prototype; steps: choose sensors; design power budget; write firmware
 jarvis › Goal #1 created: "build the irrigation prototype". Steps: #1 choose sensors; #2 design power budget; #3 write firmware.
@@ -128,7 +135,8 @@ Other commands: `jarvis ask "…"`, `resume`, `goal add|list|show`, `task add|li
 `--max-sources`, `--json`), `computer env|plan|run|browser|sessions|show`, `vision inspect|ocr|describe|observations|backends`,
 `context "…"`, `serve`.
 
-The loopback API (`jarvis serve`) exposes `GET /health`, `/v1/status`, `/v1/state`, `/v1/goals`,
+The loopback API (`jarvis up` / `jarvis serve`) also serves the dashboard at `/ui` and exposes
+`GET /health`, `/v1/diagnostics`, `/v1/status`, `/v1/state`, `/v1/goals`,
 `/v1/tasks`, `/v1/operations`, `/v1/events`, `/v1/capabilities`, `/v1/manifests`, `/v1/clients`,
 `/v1/memory/search?q=`, `/v1/reminders`, `/v1/reminders/due`, `/v1/reminders/inbox`,
 `/v1/plans`, `/v1/plans/<id>`, `/v1/objectives`, `/v1/objectives/<id>` (objective, plan,
@@ -143,6 +151,7 @@ verification, answer, events), `/v1/audio/capabilities`, `/v1/audio/sessions/<id
 `POST /v1/pipeline`, `/v1/research`, `/v1/research/<id>`, `POST /v1/research`,
 `/v1/computer/env`, `/v1/computer/sessions[/<id>]`, `POST /v1/computer/run`,
 `/v1/vision/backends`, `/v1/vision/observations[/<id>]` and `POST /v1/vision/ocr`.
+Full reference: [docs/API.md](docs/API.md).
 
 Two kinds of bearer token are accepted: the operator token in `~/.jarvis/api_token`, and
 scoped per-client tokens obtained by pairing. Every route except `GET /health` and
@@ -155,7 +164,7 @@ plus `JARVIS_GEMINI_API_KEY` for Gemini. See [docs/CONFIGURATION.md](docs/CONFIG
 
 ## Development
 ```bash
-python -m pytest                     # 646 tests (acceptance tests in tests/acceptance)
+python -m pytest                     # 686 tests (acceptance tests in tests/acceptance)
 python -m jarvis eval retrieval      # EXP-001 on the pinned evaluation set
 python -m jarvis eval objectives     # 28-scenario objective suite
 python -m jarvis eval cognition      # 13-scenario cognition suite
@@ -163,7 +172,11 @@ python -m jarvis eval memory         # 13-scenario memory suite
 python -m jarvis eval research       # 17-scenario research suite (real search + pages)
 python -m jarvis eval computer       # 14-scenario control suite (real subprocesses, policy)
 python -m jarvis eval vision         # 13-scenario perception suite (labels simulated OCR)
+python -m jarvis eval runtime-acceptance  # runtime scenarios A-I
+python -m jarvis eval integration    # end-to-end workflows A-F across subsystems
 python -m jarvis eval acceptance     # integrated scenarios A-G
+python -m jarvis eval voice          # 14-scenario voice suite (3 real, 11 simulated)
+python -m jarvis eval monitor        # 18-scenario monitoring/attention/runtime suite
 python -m compileall -q src
 ```
 
@@ -172,4 +185,7 @@ python -m compileall -q src
 [ARCHITECTURE](docs/ARCHITECTURE.md) · [DECISIONS](docs/DECISIONS.md) · [ACCEPTANCE](docs/ACCEPTANCE.md) ·
 [EXP-001](docs/experiments/EXP-001-retrieval.md) · [RESEARCH](docs/RESEARCH.md) ·
 [SECURITY](docs/SECURITY.md) · [CONFIGURATION](docs/CONFIGURATION.md) · [ROADMAP](docs/ROADMAP.md) ·
-[PRE-RELEASE AUDIT](docs/PRE_RELEASE_AUDIT.md)
+[PRODUCT](docs/PRODUCT.md) · [INSTALLATION](docs/INSTALLATION.md) · [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) ·
+[API](docs/API.md) · [CLI](docs/CLI.md) · [SECURITY AUDIT](docs/SECURITY-AUDIT.md) ·
+[SOAK REPORT](docs/SOAK-REPORT.md) · [REPORT 011–012](docs/REPORT-011-012.md) ·
+[CHANGELOG](CHANGELOG.md) · [PRE-RELEASE AUDIT](docs/PRE_RELEASE_AUDIT.md)

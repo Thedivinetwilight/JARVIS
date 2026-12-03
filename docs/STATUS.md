@@ -1,20 +1,50 @@
-# Development status (authoritative) — updated 2026-11-26
+# Development status (authoritative) — updated 2026-12-03
 
-Version `0.9.0` · kernel generation `genesis-0.1` · **schema version 12** · branch
-`arena/0680961f-jarvis` (branched from `64739fe`). Local test result: **646 passed**
-(Python 3.11.2, `pytest -o addopts=""`). Evaluations: `eval voice` **14/14** (3 real, 11 labelled
-simulated), `eval monitor` **18/18** (all real), `eval runtime-acceptance` **9/9 (A–I)**,
-plus the earlier suites: `eval objectives` **28/28**, `eval cognition` **13/13**,
-`eval memory` **13/13**, `eval research` **17/17**, `eval computer` **14/14**,
-`eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
-**GitHub Actions was green on Python 3.10–3.13** for the Mission 003 commit `49147d5`
-(runs 46040581495 / 46040591127, 2026-11-26); later missions have not been pushed to CI from
-this session. Not released; no merge to `main` has been performed.
+Version `1.0.0rc1` (release candidate) · kernel generation `genesis-0.1` · **schema version 12**
+(unchanged by Missions 011–012) · branch `arena/0680961f-jarvis`. Local test result:
+**686 passed** (Python 3.11.2, `pytest -o addopts=""`, 2026-12-03). Evaluations: `eval integration`
+**6/6 (5 real, 1 simulated voice)**, `eval runtime-acceptance` **9/9 (A–I)**, `eval monitor`
+**18/18**, `eval voice` **14/14** (3 real, 11 labelled simulated), plus `eval objectives` **28 scenarios**
+(verified-completion rate 100 %, false completions 0, permission bypasses 0 — scenarios that
+correctly stop for approval are not counted as completed), `eval cognition` **13/13**, `eval memory` **13/13**, `eval research` **17/17**, `eval computer`
+**14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
+
+**Release status: release candidate, not 1.0.0.** PR #3 is open and unmerged by instruction; the
+branch is pushed to `origin`. The CI result for the previous commit `7712476` was green on push and
+red on the pull-request run for Python 3.10 only (logs unavailable from this session); the RC commit
+has its own run — no green claim is made for it before it exists. No package-index or GitHub release
+was published.
 
 **Repository history note (honest):** after a sandbox reset the branch was at `64739fe` with the
 Missions 004–008 work present as uncommitted files. It was committed as `2ffafd6`
 ("Checkpoint: Missions 004-008 restored after environment reset"). The earlier reported commit
 hashes for Missions 004–008 are not present on this branch and are not claimed.
+
+## Mission 012 — hardening, product experience and release (2026-12-03, schema 12)
+
+Security audit executed against real paths (`docs/SECURITY-AUDIT.md`): one honesty defect
+(`/v1/audio/capabilities` returned the pre-voice stub) and one HTTP 500 for scoped audio clients were
+found and fixed, and the API token is no longer printed into service logs. Twelve failure-injection
+tests cover model, database, monitor, scheduler, research, computer, perception, voice,
+notifications, egress, workspace and interrupted operations. Persistence is re-verified across a real
+process restart and against the kill switch. Resources were **measured**: idle 0.05 % CPU / 32 MB RSS
+/ 3 threads; a 5-minute soak (20 ticks, 0 failures, median 38.9 ms, +0.1 MB RSS, +20 KB database).
+Packaging was verified by building the wheel and installing it in a clean venv; `scripts/install.sh`
+was executed end-to-end in a temporary HOME. A 24 h+ soak, real voice hardware, browser-based visual
+review and systemd/Termux supervision were **not** available here and are not claimed. Full record:
+`docs/MISSION-012.md`; report: `docs/REPORT-011-012.md`.
+
+## Mission 011 — unified integration (2026-12-03, schema 12)
+
+One capability registry (54 entries: 19 subsystems + 35 tools, live statuses), one aggregated
+diagnostics report (`jarvis diagnostics`, `GET /v1/diagnostics`), and the missing owner interface:
+a six-view dashboard served by the product at `/ui` with real Conversation, Objectives, Memory,
+Activity, System and Settings. `jarvis up` is now the product entry point (API + dashboard +
+scheduler + runtime, graceful shutdown); `serve` starts the runtime only when it is enabled and never
+re-arms the kill switch. Six integrated workflows A–F (`jarvis eval integration`) exercise
+research→action, voice→workspace, proactive recovery, visual assistance, persistent objectives and
+shared-state invariants. 40 new tests. Full record: `docs/MISSION-011.md`; product architecture:
+`docs/PRODUCT.md`.
 
 ## Mission 010 — always-on proactive intelligence (2026-11-26, schema 12)
 

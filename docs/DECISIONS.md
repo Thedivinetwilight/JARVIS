@@ -617,3 +617,72 @@ decision and reasons · trade-offs · migration · tests · revisit when.
 - **Trade-offs:** a crash can repeat a notification; there is no external delivery on this machine.
 - **Consequences:** eval `channels/delivery` and acceptance G assert the honest labels;
   `docs/REPORT-009-010.md` §26 repeats that exactly-once is not claimed.
+
+---
+
+## ADR-0039 — The product is a local web dashboard plus a CLI over one service (not a desktop app)
+- **Question:** which user-facing form should JARVIS take for 1.0?
+- **Context:** the API existed, the CLI existed, and the owner had no interface for objectives, memory
+  or health. A native desktop shell (Electron/Qt/Tauri + tray) would need a GUI toolchain, per-OS
+  packaging and a display to verify; this environment has none.
+- **Alternatives:** (A) native desktop app; (B) local web app only; (C) hybrid web + CLI + service;
+  (D) CLI only.
+- **Evidence:** the backend is already a loopback HTTP service; a browser UI can be verified with real
+  HTTP and DOM tests; the CLI is the recovery path when the browser or service is unavailable.
+- **Decision:** **C**. Option A is rejected as unverifiable here and would ship an untested installer;
+  B lacks a recovery path; D fails the requirement for a real interface.
+- **Trade-offs:** no tray icon, no native window, no offline app shell; the browser is an external
+  dependency (but a standard one).
+- **Consequences:** `docs/PRODUCT.md` states the product form explicitly; `tests/test_ui.py` and
+  `tests/test_lifecycle.py` guard it; CONTRIBUTING/README never call it a desktop app.
+- **Revisit when:** a desktop host with a packaging pipeline becomes available, or the owner asks for
+  tray/native notifications specifically.
+
+## ADR-0040 — One capability registry with live statuses replaces partial matrices
+- **Question:** how do we answer "what can JARVIS do right now?" without four partial answers?
+- **Alternatives:** keep tool descriptions + per-mission tables (status quo); generate JSON-Schema
+  documents for every capability; a hand-written registry.
+- **Evidence:** tools already expose name/description/arguments/risk/timeout/idempotency; subsystems
+  already expose their own probes (`describe_voice`, `describe_monitoring`, `backends()`).
+- **Decision:** a registry module emits one entry per capability with twelve fields and derives status
+  from those probes at call time. Output shapes are declared descriptions enforced by validators, not
+  generated JSON-Schema; the registry says so in its note.
+- **Trade-offs:** declared output descriptions are less formal than schemas; new capabilities must be
+  added to the registry by hand (a test checks the tool count matches the registry).
+- **Consequences:** `GET /v1/capabilities`, `jarvis capabilities --registry`, System view.
+- **Revisit when:** a schema generator is worth the complexity, or capabilities become dynamic.
+
+## ADR-0041 — The dashboard is served by the product itself
+- **Question:** separate web server/build pipeline, or static assets from the existing loopback server?
+- **Alternatives:** Vite/React build served by a second dev server; static assets from the API server.
+- **Evidence:** the API server is already running and authenticated; the UI needs no build step; the
+  sandbox and Termux favour zero extra tooling.
+- **Decision:** static HTML/CSS/ES2020 served from a whitelist by the existing server, tested for CSP
+  and traversal.
+- **Trade-offs:** no component framework or bundler; assets must be packaged (`package-data`).
+- **Consequences:** the wheel carries `jarvis/ui/*`; CI's `package` job verifies it.
+- **Revisit when:** the UI grows beyond what plain DOM code keeps maintainable.
+
+## ADR-0042 — `up` starts proactive work; `serve` never re-arms the kill switch
+- **Question:** should the service start the runtime automatically?
+- **Context:** Mission 010's runtime was only started by an explicit `jarvis runtime start` or
+  `runtime run`; `serve` started only the scheduler, so in the normal deployment monitoring silently
+  did nothing. But silently re-enabling a paused runtime after an owner paused it would defeat the
+  kill switch.
+- **Decision:** `up` enables and starts the runtime (explicit owner intent: "start the product");
+  `serve` starts it only if `runtime.enabled` is already true; both stop cleanly on SIGTERM without
+  changing the flag.
+- **Evidence:** `tests/test_lifecycle.py` verifies all three behaviours in a real process.
+- **Trade-offs:** two start commands with different semantics: documented in CLI.md and PRODUCT.md.
+- **Revisit when:** a supervisor needs a single command; then make the service file call `up`.
+
+## ADR-0043 — Release candidate `1.0.0rc1`, not 1.0.0
+- **Question:** may this build be called 1.0.0?
+- **Evidence against:** no multi-day soak (5 minutes measured), no real voice hardware, no browser
+  visual review in this environment, autostart units not run as services, no published artifact, PR
+  unmerged.
+- **Alternatives:** call it 0.10.0 (understates the interface work); call it 1.0.0 (overstates the
+  evidence); call it a release candidate (accurate).
+- **Decision:** **1.0.0rc1**, with the unmet criteria listed in the final report and release notes.
+- **Trade-offs:** the version string ends in `rc1`; nothing is published to a package index.
+- **Revisit when:** the five criteria in `docs/ROADMAP.md` ("Remaining before 1.0.0") are met.
