@@ -48,17 +48,20 @@ def residue(home: Path, markers: list[str]) -> dict[str, set[str]]:
     return found
 
 
-MARKERS = ["zqxjvwk", "91357", "qwvbnm", "24680"]
+# Distinctive markers only: a bare five-digit string can occur incidentally inside timestamps,
+# session ids or durations, which made the residue assertions fail intermittently on CI even
+# though the forgotten content was gone. The digits are still exercised, anchored by letters.
+MARKERS = ["zqxjvwk", "k91357q", "qwvbnm", "k24680q"]
 
 
 def test_forget_through_chat_leaves_no_copy_in_tables_indexes_or_file(app_factory, tmp_path):
     """Defects P1/P2/P6: replies quoting the memory, the recall question, the forget proposal,
     journal results (value + key) and journal arguments (key) survived `forget`."""
     app = app_factory()
-    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")
+    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")
     first_id = remembered["actions"][0]["result"]["item"]["id"]
     assert "zqxjvwk" in app.ask("what is my qwvbnm dessert?")["answer"]
-    corrected = app.ask(f"correct #{first_id} to zqxjvwk custard 24680")
+    corrected = app.ask(f"correct #{first_id} to zqxjvwk custard k24680q")
     second_id = corrected["actions"][0]["result"]["item"]["id"]
     proposal = app.ask(f"forget #{second_id}")
     assert "zqxjvwk custard" in proposal["answer"]                  # the proposal quotes the value...
@@ -85,8 +88,8 @@ def test_forget_through_chat_leaves_no_copy_in_tables_indexes_or_file(app_factor
 def test_forget_through_cli_erases_the_journal_copy(tmp_path):
     """Defect P1 on the CLI path: `memory correct` journaled the corrected value and key."""
     home = tmp_path / "home"
-    saved = json.loads(run_cli(home, "memory", "save", "qwvbnm dessert", "zqxjvwk pudding 91357").stdout)
-    corrected = json.loads(run_cli(home, "memory", "correct", str(saved["id"]), "zqxjvwk custard 24680").stdout)
+    saved = json.loads(run_cli(home, "memory", "save", "qwvbnm dessert", "zqxjvwk pudding k91357q").stdout)
+    corrected = json.loads(run_cli(home, "memory", "correct", str(saved["id"]), "zqxjvwk custard k24680q").stdout)
     assert corrected["status"] == "succeeded"
     with open_sqlite(home / "jarvis.sqlite3") as db:
         journal = " ".join(str(r) for r in db.execute("SELECT arguments_json, result_json FROM operations"))
@@ -100,7 +103,7 @@ def test_session_summaries_lose_the_forgotten_text(app_factory, tmp_path):
     """Defect P3: a session summary copies the last user message (and the session.ended event
     repeats it); forgetting the memory left that copy behind."""
     app = app_factory()
-    result = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")
+    result = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")
     app.store.state.end_session(result["session_id"], "user_exit")
     assert "zqxjvwk" in json.dumps(app.store.state.get_session(result["session_id"])["summary"])
     report = app.store.memory.forget(result["actions"][0]["result"]["item"]["id"])
@@ -157,10 +160,10 @@ def test_journal_never_stores_memory_or_file_content(app_factory, tmp_path):
     app = app_factory()
     (tmp_path / "workspace" / "notes.txt").write_text("the qwvbnm notebook says zqxjvwk", encoding="utf-8")
     run = lambda cap, args: app.tools.run(ActionRequest(cap, args, Origin.USER_COMMAND))  # noqa: E731
-    saved = run("memory.remember", {"value": "zqxjvwk pudding 91357", "key": "qwvbnm dessert", "category": "food",
+    saved = run("memory.remember", {"value": "zqxjvwk pudding k91357q", "key": "qwvbnm dessert", "category": "food",
                                     "kind": "fact", "sensitivity": "normal", "correction": False})
-    assert saved.result["item"]["value"] == "zqxjvwk pudding 91357"          # live result is complete
-    run("memory.correct", {"memory_id": saved.result["item"]["id"], "value": "zqxjvwk custard 24680",
+    assert saved.result["item"]["value"] == "zqxjvwk pudding k91357q"          # live result is complete
+    run("memory.correct", {"memory_id": saved.result["item"]["id"], "value": "zqxjvwk custard k24680q",
                            "reason": "qwvbnm typo"})
     run("memory.save", {"key": "qwvbnm drink", "value": "zqxjvwk tea", "category": "food"})
     found = run("memory.search", {"query": "qwvbnm"})
@@ -191,8 +194,8 @@ def test_restatements_are_erased_and_unlinked_mentions_are_reported(app_factory,
     """A verbatim restatement of the value in another user turn is the same information and is
     erased; a turn that only mentions the subject is kept, counted and reported."""
     app = app_factory()
-    app.ask("my qwvbnm dessert is zqxjvwk pudding 91357")                   # casual chat, not a command
-    item = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")["actions"][0]["result"]["item"]
+    app.ask("my qwvbnm dessert is zqxjvwk pudding k91357q")                   # casual chat, not a command
+    item = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")["actions"][0]["result"]["item"]
     app.ask("I might bake something for the qwvbnm dessert party")           # mentions the subject only
     proposal = app.ask(f"forget #{item['id']}")
     done = app.ask(f"approve {proposal['actions'][0]['operation_id']}")
@@ -208,7 +211,7 @@ def test_restatements_are_erased_and_unlinked_mentions_are_reported(app_factory,
 
 def test_pending_proposals_for_a_forgotten_memory_are_cancelled(app_factory):
     app = app_factory()
-    app.ask("remember that the qwvbnm locker is number 91357")
+    app.ask("remember that the qwvbnm locker is number k91357q")
     first = app.ask("forget #1")["actions"][0]["operation_id"]
     second = app.ask("forget #1")["actions"][0]["operation_id"]
     report = app.ask(f"approve {first}")["actions"][0]["result"]
@@ -222,7 +225,7 @@ def test_forget_reports_a_wal_it_could_not_truncate(app_factory, tmp_path):
     """Honesty: an open reader blocks WAL truncation; the report and the reply must say so,
     and the forget must not stall for the full busy timeout waiting for that reader."""
     app = app_factory()
-    item = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")["actions"][0]["result"]["item"]
+    item = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")["actions"][0]["result"]["item"]
     op_id = app.ask(f"forget #{item['id']}")["actions"][0]["operation_id"]
     reader = sqlite3.connect(tmp_path / "home" / "jarvis.sqlite3", isolation_level=None)
     reader.execute("BEGIN")
@@ -240,11 +243,7 @@ def test_forget_reports_a_wal_it_could_not_truncate(app_factory, tmp_path):
     assert "write-ahead log could not be truncated" in action["verification_note"]
     assert "write-ahead log will only be cleared" in done["answer"]
     app.store.checkpoint()
-    # Only the word-shaped markers are checked here. A bare five-digit marker can occur
-    # incidentally inside timestamps or unrounded durations recorded in the cycle trace, which
-    # made the old MARKERS-based assertion fail intermittently on CI (seen on 3.11 and 3.10)
-    # while the memory itself was gone. The distinctive words prove the content left the file.
-    assert residue(tmp_path / "home", ["zqxjvwk", "qwvbnm"]) == {}
+    assert residue(tmp_path / "home", MARKERS) == {}                           # gone once the reader left
 
 
 def test_concurrent_requests_with_one_idempotency_key_execute_once_and_both_get_an_outcome(app_factory):
@@ -398,7 +397,7 @@ def test_forget_also_scrubs_reminders_and_plans(app_factory, tmp_path):
     silently claimed).
     """
     app = app_factory()
-    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")
+    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")
     memory_value = remembered["actions"][0]["result"]["item"]["value"]
     memory_id = remembered["actions"][0]["result"]["item"]["id"]
     verbatim = memory_value
@@ -425,13 +424,13 @@ def test_forget_also_scrubs_reminders_and_plans(app_factory, tmp_path):
 def test_plan_paraphrases_are_a_reported_limitation_not_a_claim(app_factory):
     """A paraphrase in a plan step is out of reach of the verbatim sweep; forget says so."""
     app = app_factory()
-    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding 91357")
+    remembered = app.ask("remember that my qwvbnm dessert is zqxjvwk pudding k91357q")
     memory_id = remembered["actions"][0]["result"]["item"]["id"]
     app.plans.create_plan(title="dessert plan", steps=[{
         "capability": "memory.search", "arguments": {"query": "pudding"},
-        "purpose": "buy zqxjvwk pudding 91357"}])          # partial phrase, not the value
+        "purpose": "buy zqxjvwk pudding k91357q"}])          # partial phrase, not the value
     report = app.store.memory.forget(memory_id)
     assert report["residue"]["derived"] == 0               # nothing derived matched
     with app.store.read() as db:
         purpose = db.execute("SELECT purpose FROM plan_steps").fetchone()["purpose"]
-    assert "91357" in purpose                              # retained: documented, not denied
+    assert "k91357q" in purpose                              # retained: documented, not denied
