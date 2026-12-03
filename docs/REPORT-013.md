@@ -270,7 +270,8 @@ the one changed expectation (#12) makes a check *stricter*.
 | R2 | P3 | An unknown operation id is reported as a denial (`I didn't run operation.approve: Unknown operation 46`) and the run finishes `completed` with `verified` | the words are truthful (nothing ran); changing the status vocabulary at rc would touch kernel semantics and tests |
 | R3 | P3 | `POST /v1/monitors` happily enables an unavailable source and the API row carries no `unavailable_reason` (the CLI row does) | cosmetic; the source fails visibly at poll time and diagnostics reports it |
 | R4 | P3 | `jarvis computer run` exits 0 when the action is **blocked** (the session says `blocked`, the exit code says success) | scripts can read the JSON; changing exit codes is a CLI contract change |
-| R5 | P3 | The dashboard has no approve/deny buttons; approvals are typed in Conversation ("approve 17") | design decision recorded in `docs/DECISIONS.md`; adding UI would be a feature |
+| R5 | P3 | The dashboard has no approve/deny buttons; approvals are typed in Conversation ("approve 17") | design decision recorded in `docs/DECISIONS.md` (ADR-0044); adding UI would be a feature |
+| R6 | P3 | A client that disconnects mid-response (`BrokenPipeError`) produces a traceback in the service log instead of a quiet disconnect | observed live during this mission when a `curl` was interrupted; responses and state are unaffected, and silencing it changes the error path, so it is documented rather than patched at rc |
 
 **Known limitations (environmental or by design — labelled, not hidden):**
 
@@ -321,7 +322,7 @@ Grounds:
    found; no defect was closed by weakening a test.
 4. The remaining gaps are **not** proven product failures: they are hardware and time this
    environment does not have (real microphone/speaker, OCR, vision model, GPU, desktop, 24 h soak,
-   systemd/Termux supervision) plus four P3 wording/contract issues.
+   systemd/Termux supervision) plus six P3 wording/contract/log-hygiene issues.
 
 What a release therefore may claim: a working local assistant with real memory, objectives,
 verification, a real dashboard, real persistence and recovery, verified on CPU-only Linux. What it
