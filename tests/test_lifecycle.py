@@ -1,0 +1,149 @@
+"""The product lifecycle in real processes (Mission 011/012).
+
+`jarvis up` must start the API, the dashboard, the scheduler and the proactive runtime in one
+foreground process; SIGTERM must stop them cleanly; and the next start must find the same state.
+The kill switch (`jarvis runtime stop`) must survive restarts instead of being silently re-armed.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from conftest import ROOT, run_cli
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _env(home: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_")}
+    env.update({"JARVIS_HOME": str(home), "JARVIS_WORKSPACE": str(home),
+                "PYTHONPATH": str(ROOT / "src"), "JARVIS_LOG_LEVEL": "WARNING"})
+    return env
+
+
+def _call(port: int, path: str, token: str | None = None, method: str = "GET", body: dict | None = None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    data = json.dumps(body).encode() if body is not None else None
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    conn.request(method, path, body=data, headers=headers)
+    response = conn.getresponse()
+    payload = response.read()
+    conn.close()
+    return response.status, payload
+
+
+def _wait_health(process: subprocess.Popen, port: int, timeout: float = 25) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if process.poll() is not None:
+            output = process.stdout.read() if process.stdout else ""
+            raise AssertionError(f"service exited during startup:\n{output}")
+        try:
+            if _call(port, "/health")[0] == 200:
+                return
+        except OSError:
+            pass
+        time.sleep(0.15)
+    raise AssertionError("service did not become healthy in time")
+
+
+def _start(home: Path, port: int, *extra: str) -> subprocess.Popen:
+    home.mkdir(parents=True, exist_ok=True)
+    return subprocess.Popen(
+        [sys.executable, "-m", "jarvis", "up", "--port", str(port), "--interval", "3600", *extra],
+        cwd=str(home), env=_env(home), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def _stop(process: subprocess.Popen) -> str:
+    process.send_signal(signal.SIGTERM)
+    try:
+        output = process.communicate(timeout=20)[0]
+    except subprocess.TimeoutExpired:
+        process.kill()
+        raise AssertionError("service did not stop within 20s of SIGTERM")
+    assert process.returncode == 0, output
+    return output
+
+
+def test_start_serve_interact_stop_restart(tmp_path):
+    home = tmp_path / "home"
+    assert run_cli(home, "init").returncode == 0
+    port = _free_port()
+
+    service = _start(home, port)
+    try:
+        _wait_health(service, port)
+        token = (home / "api_token").read_text().strip()
+        assert _call(port, "/ui")[0] == 200
+        assert _call(port, "/v1/status")[0] == 401  # the UI shell is public; data is not
+
+        status, payload = _call(port, "/v1/pipeline", token, "POST",
+                               {"message": "add a task: verify lifecycle restart"})
+        assert status == 201, payload
+        assert json.loads(payload)["status"] == "completed"
+
+        runtime = json.loads(_call(port, "/v1/runtime/status", token)[1])
+        assert runtime["enabled"] is True  # `up` starts proactive work explicitly
+        diagnostics = json.loads(_call(port, "/v1/diagnostics", token)[1])
+        assert diagnostics["health"]["status"] in {"ok", "warning"}
+        assert diagnostics["runtime"]["enabled"] is True
+    finally:
+        output = _stop(service)
+    assert "Stopped." in output
+    assert "Dashboard" in output and "/ui" in output
+    assert "token=" not in output  # stdout is a pipe, so the token never lands in a log
+
+    # A new process finds the same database and the same completed work.
+    service = _start(home, port)
+    try:
+        _wait_health(service, port)
+        tasks = json.loads(_call(port, "/v1/tasks", token)[1])
+        assert any("verify lifecycle restart" in task["title"] for task in tasks)
+        objectives = json.loads(_call(port, "/v1/objectives", token)[1])
+        assert objectives and objectives[0]["outcome"] == "completed"
+
+        # The kill switch is persisted: stop it while the service runs, then check the status.
+        stopped = run_cli(home, "runtime", "stop")
+        assert stopped.returncode == 0, stopped.stderr
+        assert json.loads(_call(port, "/v1/runtime/status", token)[1])["enabled"] is False
+        assert json.loads(_call(port, "/v1/diagnostics", token)[1])["runtime"]["enabled"] is False
+    finally:
+        _stop(service)
+
+    # `up` is explicit owner intent and re-arms the runtime; `serve` never overrides the switch.
+    assert json.loads(run_cli(home, "runtime", "status").stdout)["enabled"] is False
+    serve_port = _free_port()
+    service = subprocess.Popen(
+        [sys.executable, "-m", "jarvis", "serve", "--port", str(serve_port)],
+        cwd=str(home), env=_env(home), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        _wait_health(service, serve_port)
+        assert json.loads(_call(serve_port, "/v1/runtime/status", token)[1])["enabled"] is False
+    finally:
+        _stop(service)
+
+
+def test_up_reports_unavailable_hardware_honestly(tmp_path):
+    home = tmp_path / "home"
+    port = _free_port()
+    service = _start(home, port)
+    try:
+        _wait_health(service, port)
+        output = service.stdout.read(1) if False else ""
+    finally:
+        output = _stop(service)
+    assert "Runtime    active" in output
+    assert "AI model   none" in output  # no provider is configured in this environment
