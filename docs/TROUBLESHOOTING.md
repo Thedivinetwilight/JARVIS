@@ -65,6 +65,9 @@ is `warning` or `error` and each issue names the area.
 | Database integrity warning | Disk/filesystem problem | Stop the service, `jarvis backup`, then restore a known-good backup; `jarvis doctor` shows the check |
 | Restore refuses a file | Corrupt archive or newer schema | Use a backup from this version or older; upgrade first for newer |
 | Restore without `--yes` | Safety guard | Re-run with `--yes`; a pre-restore safety copy is kept automatically |
+| `error: jarvis.sqlite3 is not a readable SQLite database` | The database file is damaged or is not SQLite | The file is left untouched. `jarvis restore <backup> --yes` replaces it and moves the damaged file to `jarvis.sqlite3.corrupt-<stamp>`; if you want a clean start instead, move the file aside yourself |
+| `error: cannot use the data directory …` | The home directory is missing, unwritable or read-only | `jarvis doctor --fix-permissions` (opt-in) or point `JARVIS_HOME` at a writable path |
+| Home directory is `0755` after moving from an older install | Created before owner-only defaults | `jarvis doctor --fix-permissions` tightens the home to `0o700` and the database files to `0o600` |
 | Interrupted operation | Process died mid-operation | Expected: outcome is marked unknown and never retried as success. Decide manually with `jarvis ops` |
 | Upgrade left old schema | Migrations run at startup | `jarvis doctor` shows `migration_at_startup`; the previous database was backed up automatically |
 | Disk grows | Tick/event bookkeeping; growth is small and measurable | `jarvis diagnostics` shows DB size; `jarvis backup` then prune old backups if needed |

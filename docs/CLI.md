@@ -11,7 +11,7 @@ Global: `jarvis --version`, `jarvis --help`. Configuration comes from the enviro
 | Command | What it does |
 |---|---|
 | `jarvis init` | Create/open the database, run migrations, print identity and schema |
-| `jarvis up [--host H] [--port P] [--interval S] [--open] [--no-runtime]` | **Start everything**: API, dashboard, scheduler, runtime. Enables the runtime. Graceful on Ctrl+C |
+| `jarvis up [--host H] [--port P] [--interval S] [--open] [--no-runtime] [--runtime]` | **Start everything**: API, dashboard, scheduler, runtime. Arms the runtime on a first start only; a paused runtime stays paused unless you pass `--runtime` (`jarvis runtime start` re-arms it). Graceful on Ctrl+C |
 | `jarvis serve [--host H] [--port P] [--no-runtime]` | API + dashboard + scheduler; starts the runtime only if it is already enabled |
 | `jarvis ui [--open]` | Print (or open) the dashboard link with the token, for a running service |
 | `jarvis status` | Counts, schema, provider, identity |
@@ -117,6 +117,7 @@ jarvis up --port 9000
 jarvis diagnostics
 jarvis objective "review the deploy runbook and add follow-up tasks" --json
 jarvis runtime stop          # kill switch: keeps the API/UI up, stops proactive work
+jarvis up --runtime          # restart the product and deliberately re-arm a paused runtime
 jarvis backup
 jarvis eval integration --out /tmp/integration.json
 ```

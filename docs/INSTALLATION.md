@@ -95,7 +95,9 @@ Open the dashboard link, or paste the token from `~/.jarvis/api_token` into the 
 token stays in that browser tab (`sessionStorage`).
 
 `jarvis ui` reprints the link for an already-running service. `jarvis serve` runs the API without
-enabling proactive work (and without overriding the kill switch).
+enabling proactive work (and without overriding the kill switch). If you paused the runtime
+(`jarvis runtime stop`, or System → Pause), the next `jarvis up` keeps it paused and says so in the
+banner; re-arm it deliberately with `jarvis runtime start` or `jarvis up --runtime`.
 
 ## 5. Verify the installation
 

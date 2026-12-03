@@ -21,15 +21,20 @@ repository at branch `arena/0680961f-jarvis` is the artifact. No 1.0.0 claim is 
 
 ## What was verified in this environment
 
-* 686 tests, 12 eval suites green, including six new integrated workflows (5 real, 1 with simulated
-  voice).
+* **694 tests** (0 failed, 0 skipped) and 12 eval suites green, including six new integrated
+  workflows (5 real, 1 with simulated voice); CI green on Python 3.10–3.13.
+* A full lifecycle over real HTTP (start → auth → request → intent → memory → objective → plan →
+  authorized action → observation → recovery → verification → truthful report → persistence), the
+  six dashboard views with every control wired (a jsdom harness driving the real `app.js`, 12/12), a
+  29/29 security audit, and a **1-hour soak** (60 ticks, 0 failed, median 46.0 ms, +0.1 MB RSS).
+  Thirteen defects were found and fixed while verifying; see `docs/REPORT-013.md`.
 * A real `up` process over HTTP: start, create work, SIGTERM, restart, same state, kill switch
   preserved.
 * Security audit executed against real paths; one honesty defect and one 500 fixed; token no longer
   printed to a journal.
 * Wheel build + install into a clean venv; installer executed end-to-end in a temporary HOME.
-* Measured idle: 0.05 % CPU, 32 MB RSS, 3 threads. Measured 5-minute soak: 20 ticks, 0 failures,
-  median 38.9 ms, +0.1 MB RSS, +20 KB database.
+* Measured idle: 0.05 % CPU, 32 MB RSS, 3 threads. Measured soaks: 5 minutes (20 ticks, 0
+  failures, median 38.9 ms, +0.1 MB RSS) and 1 hour (60 ticks, 0 failures, median 46.0 ms).
 
 ## What was not verified (and is not claimed)
 
@@ -37,7 +42,7 @@ repository at branch `arena/0680961f-jarvis` is the artifact. No 1.0.0 claim is 
 * OCR/vision (no tesseract, no vision model).
 * systemd/Termux autostart as a running service.
 * A human visual review in a browser (no browser binary in the build environment).
-* A 24 h+ soak.
+* A 24 h+ soak. One hour is the longest run measured; no multi-day claim is made.
 * Any model-provider integration against a live vendor in this session (tested with a local fake).
 
 ## Upgrade notes

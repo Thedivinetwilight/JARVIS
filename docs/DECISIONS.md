@@ -663,18 +663,25 @@ decision and reasons · trade-offs · migration · tests · revisit when.
 - **Consequences:** the wheel carries `jarvis/ui/*`; CI's `package` job verifies it.
 - **Revisit when:** the UI grows beyond what plain DOM code keeps maintainable.
 
-## ADR-0042 — `up` starts proactive work; `serve` never re-arms the kill switch
-- **Question:** should the service start the runtime automatically?
+## ADR-0042 — neither start command re-arms the kill switch; `--runtime` does
+- **Question:** should starting the service resume proactive work on its own?
 - **Context:** Mission 010's runtime was only started by an explicit `jarvis runtime start` or
   `runtime run`; `serve` started only the scheduler, so in the normal deployment monitoring silently
   did nothing. But silently re-enabling a paused runtime after an owner paused it would defeat the
-  kill switch.
-- **Decision:** `up` enables and starts the runtime (explicit owner intent: "start the product");
-  `serve` starts it only if `runtime.enabled` is already true; both stop cleanly on SIGTERM without
-  changing the flag.
-- **Evidence:** `tests/test_lifecycle.py` verifies all three behaviours in a real process.
-- **Trade-offs:** two start commands with different semantics: documented in CLI.md and PRODUCT.md.
-- **Revisit when:** a supervisor needs a single command; then make the service file call `up`.
+  kill switch — which is exactly what `up` did until Mission 013 found it: an owner who paused the
+  runtime got it silently re-armed on the next `jarvis up`.
+- **Decision (revised in Mission 013):** the persisted `runtime.enabled` flag decides. `up` arms the
+  runtime only on a home where the flag was never written (the owner's first start) or with an
+  explicit `--runtime`; otherwise it serves API, dashboard and scheduler and says "paused (kill
+  switch)" in its banner. `serve` never changes the flag. Both stop cleanly on SIGTERM without
+  changing it.
+- **Evidence:** `tests/test_lifecycle.py` verifies the first start, the paused restart and the
+  explicit re-arm in real processes.
+- **Trade-offs:** restarting a service after pausing needs one deliberate command
+  (`jarvis runtime start`, or `up --runtime`); the alternative is silent resumption the owner did not
+  ask for. Documented in CLI.md and PRODUCT.md.
+- **Revisit when:** a supervisor needs a single command; then make the service file call `up` and let
+  the owner re-arm with `jarvis runtime start`.
 
 ## ADR-0043 — Release candidate `1.0.0rc1`, not 1.0.0
 - **Question:** may this build be called 1.0.0?
@@ -686,3 +693,19 @@ decision and reasons · trade-offs · migration · tests · revisit when.
 - **Decision:** **1.0.0rc1**, with the unmet criteria listed in the final report and release notes.
 - **Trade-offs:** the version string ends in `rc1`; nothing is published to a package index.
 - **Revisit when:** the five criteria in `docs/ROADMAP.md` ("Remaining before 1.0.0") are met.
+
+## ADR-0044 — Approvals stay conversational; the dashboard has no approve button
+- **Question:** should the dashboard carry one-click approve/deny buttons for irreversible actions?
+- **Context:** irreversible operations (`memory.forget`, high-risk writes) always wait for the owner.
+  The dashboard can list them, but a button is a second consent surface with its own CSRF, focus and
+  accidental-click questions.
+- **Alternatives:** (A) buttons in the Objectives/Conversation views; (B) approvals only by typing
+  `approve <id>` in Conversation or the CLI; (C) both.
+- **Evidence:** the approval path is already idempotent and ledgered (`POST /v1/pipeline` with
+  `approve <id>`); the same token scopes it; Mission 013 exercised it over HTTP and the answer names
+  the operation id and says nothing has changed yet.
+- **Decision:** **B** for 1.0.0rc1. Adding a button is a product feature, not a verification fix, and
+  Mission 013 is a finalization mission.
+- **Trade-offs:** one extra sentence of typing for an irreversible action (arguably the point); no
+  one-click consent surface to mis-click.
+- **Revisit when:** the owner asks for it, with CSRF and double-confirmation for destructive actions.

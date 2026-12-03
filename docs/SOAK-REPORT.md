@@ -35,10 +35,29 @@ Command: `PYTHONPATH=src python3 -m jarvis.soak --seconds 300 --interval 15 --mo
 The database growth is tick bookkeeping (tick rows, events), not a leak of unbounded objects; the
 report and the `runtime_ticks` table make it inspectable.
 
+## 1-hour soak (Mission 013)
+
+Command: `PYTHONPATH=src python3 -m jarvis.soak --seconds 3600 --interval 60 --monitors --home /tmp/soak-1h --out /tmp/soak-3600.json`
+
+| Metric | Value |
+|---|---|
+| Requested / actual duration | 3 600 s / **3 600.0 s** (`08:09:17Z` → `13:31:52Z`) |
+| Ticks | 60, **all `ok`** |
+| Failed ticks | 0 |
+| Tick latency | min 36.3 ms · median **46.0 ms** · p95 **68.8 ms** · max 114.0 ms |
+| Memory at start / end / max | 30.6 MB / 30.7 MB / 30.7 MB (**+0.1 MB**) |
+| Threads | 1 throughout |
+| Database start / end | 626 688 B / 692 224 B (**+65 536 B** over 60 ticks) |
+| Monitors | enabled (objectives, system, workflow) |
+
+Sixty ticks in one hour is a light continuous load, not a stress test: it shows the loop, the
+scheduler, monitor polling and the database stay flat in memory and bounded in growth while idle-ish
+work runs. It is not evidence of multi-day stability.
+
 ## What was not measured
 
-* **No 24 h, 48 h or 72 h soak.** This environment does not allow a multi-day unbroken session, and
-  no such result is claimed. The tool accepts any duration:
+* **No 24 h, 48 h or 72 h soak.** One hour is the longest run measured (above). This environment does
+  not allow a multi-day unbroken session, and no such result is claimed. The tool accepts any duration:
   `python -m jarvis.soak --seconds 86400 --interval 30 --out soak-24h.json`.
 * No load test with a model provider (no key here).
 * No browser/UI memory profile (no browser binary here).

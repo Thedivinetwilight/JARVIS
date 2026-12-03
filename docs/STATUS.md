@@ -1,31 +1,57 @@
 # Development status (authoritative) — updated 2026-12-03
 
 Version `1.0.0rc1` (release candidate) · kernel generation `genesis-0.1` · **schema version 12**
-(unchanged by Missions 011–012) · branch `arena/0680961f-jarvis`. Local test result:
-**686 passed** (Python 3.11.2, `pytest -o addopts=""`, 2026-12-03). Evaluations: `eval integration`
-**6/6 (5 real, 1 simulated voice)**, `eval runtime-acceptance` **9/9 (A–I)**, `eval monitor`
-**18/18**, `eval voice` **14/14** (3 real, 11 labelled simulated), plus `eval objectives` **28 scenarios**
-(verified-completion rate 100 %, false completions 0, permission bypasses 0 — scenarios that
-correctly stop for approval are not counted as completed), `eval cognition` **13/13**, `eval memory` **13/13**, `eval research` **17/17**, `eval computer`
-**14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
+(unchanged by Missions 011–013) · branch `arena/0680961f-jarvis`. Local test result:
+**694 passed** (Python 3.11.2, `python3 -m pytest -q`, 185 s; also green with
+`-W error::ResourceWarning`, 180 s). Evaluations: `eval integration` **6/6 (5 real, 1 simulated
+voice)**, `eval runtime-acceptance` **9/9 (A–I)**, `eval monitor` **18/18**, `eval voice` **14/14**
+(3 real, 11 labelled simulated), plus `eval objectives` **28 scenarios** (verified-completion rate
+100 %, false completions 0, permission bypasses 0 — scenarios that correctly stop for approval are
+not counted as completed), `eval cognition` **13/13**, `eval memory` **13/13**, `eval research`
+**17/17**, `eval computer` **14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
 
 **Release status: release candidate, not 1.0.0.** PR #3 is open and unmerged by instruction; the
-branch is pushed to `origin`. **CI verified green on commit `4e0168c`**: push run
-[47044075279](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47044075279) and pull-request
-run [47044082010](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47044082010) — five jobs
-each (`package`, `test (3.10)`, `test (3.11)`, `test (3.12)`, `test (3.13)`), all `success`.
-Earlier commits in this mission ([`8f27680`](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47042442526),
-`da239ef`) had a red PR run while the identical push run was green; the annotations identified a
-flaky erasure assertion, not a product defect: the residue helper searched bare five-digit markers
-that can occur incidentally in timestamps, session ids or durations. The markers are now anchored
-(`k91357q`, `k24680q`); the full suite passes on this tree (**686 passed**, re-run after the fix) and
-both CI runs are green on that change. No
-package-index or GitHub release was published.
+branch is pushed to `origin`. **CI verified green on commit `5843d2e`**: push run
+[47115374885](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47115374885) and pull-request
+run [47115397806](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47115397806) — five jobs
+each (`package`, `test (3.10)`, `test (3.11)`, `test (3.12)`, `test (3.13)`), all `success`. An
+intermediate commit of Mission 013 was red on **3.13 only** (SQLite connections left to the garbage
+collector); it was fixed, not bypassed. No package-index or GitHub release was published.
 
 **Repository history note (honest):** after a sandbox reset the branch was at `64739fe` with the
 Missions 004–008 work present as uncommitted files. It was committed as `2ffafd6`
 ("Checkpoint: Missions 004-008 restored after environment reset"). The earlier reported commit
 hashes for Missions 004–008 are not present on this branch and are not claimed.
+
+## Mission 013 — integration, verification and release readiness (2026-12-03, schema 12)
+
+Verification-only mission: no feature, no subsystem, no schema change. Everything below was executed
+on this machine; **verdict: RELEASE READY WITH DOCUMENTED LIMITATIONS**. Full record:
+[docs/REPORT-013.md](REPORT-013.md).
+
+- **Lifecycle, end to end, over real HTTP** against `jarvis up`: start → auth (401/403 scope) →
+  request → intent → memory/context → objective → plan → authorized actions → observation →
+  recovery (`SIGKILL` + restart) → independent verification → truthful report → persistence across
+  restart (9/9 snapshot checks identical over a real `SIGTERM` restart).
+- **Dashboard**: six views, 46 controls, none dead; 20 endpoint sweeps and a jsdom harness driving
+  the real `app.js` against the real service — **12/12** checks pass.
+- **Security**: audit `29/29` pass (permissions, auth, scopes, Host/Origin, traversal, secret
+  leakage, egress default-deny, prompt injection). `workspace.read` now flags injection markers, and
+  `jarvis doctor --fix-permissions` repairs a pre-existing `0755` home (opt-in).
+- **Reliability**: 300 s soak (0 failures) and a **1-hour soak** (3 600 s, 60 ticks, 0 failed,
+  median 46.0 ms, +0.1 MB RSS, +64 KB database). No 24 h run — not claimed.
+- **Faults**: restart with a pending approval, unreachable model, malformed model output,
+  model-proposed destructive tool call (rejected), missing OCR/microphone, read-only home, corrupt
+  database, 60 concurrent requests (0 errors).
+- **Install/recovery**: wheel 433 408 B installed offline in a clean venv, first launch, upgrade,
+  backup, restore over a *corrupt* live database, uninstall (data kept).
+- **Thirteen defects fixed** (2 × P1, 10 × P2, 1 × P3), each with a regression test; 686 → 694 tests.
+  The P1s: `jarvis up` silently re-armed a paused runtime, and `jarvis restore` crashed on a corrupt
+  database — the exact situation it exists for.
+- **Hardware**: CPU-only Linux, no microphone, TTS, OCR engine, vision model, GPU or display. Voice,
+  OCR, vision-model, GPU, desktop control, systemd/Termux autostart are labelled
+  UNAVAILABLE/UNVERIFIED; workspace reading, command execution, policy refusals, persistence,
+  scheduler and dashboard are REAL (executed).
 
 ## Mission 012 — hardening, product experience and release (2026-12-03, schema 12)
 
