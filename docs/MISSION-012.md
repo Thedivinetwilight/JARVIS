@@ -119,5 +119,5 @@ changelog. Updated: README, STATUS, ROADMAP, ARCHITECTURE, CONFIGURATION, SECURI
    artifact.
 6. PR #3 remains open by instruction; nothing is merged to `main`.
 
-Everything else in the 1.0 scope is implemented and green: 686 tests, 10 eval suites, integrated
+Everything else in the 1.0 scope is implemented and green: 686 tests, 12 eval suites (retrieval reports metrics), integrated
 workflows, security audit, backup/restore, installer, diagnostics and the interface.
