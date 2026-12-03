@@ -315,6 +315,58 @@ def _remap_references(value: Any, mapping: dict[int, int]) -> tuple[Any, list[in
 # Deterministic rules planner
 # --------------------------------------------------------------------------------------
 _SPLIT = re.compile(r"\s*(?:;|\bthen\b|\.\s+|\n+)\s*", re.IGNORECASE)
+
+
+def _split_clauses(text: str) -> list[str]:
+    """Split a request into clauses on ``;``, ``then``, ``. `` and newlines, but never inside quotes.
+
+    A command argument may legitimately contain a separator — ``run python3 -c 'import time; print(1)'``
+    is one step, not two. Splitting inside the quotes tore the command in half, produced an invalid
+    argv and failed the objective for a reason that had nothing to do with the command (Mission 014).
+    """
+    parts: list[str] = []
+    buffer: list[str] = []
+    quote: str | None = None
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote is not None:
+            buffer.append(char)
+            if char == "\\" and quote == '"' and index + 1 < len(text):
+                buffer.append(text[index + 1])
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if char in "'\"":
+            quote = char
+            buffer.append(char)
+            index += 1
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}" and depth:
+            depth -= 1
+        if depth == 0 and char == ";":
+            parts.append("".join(buffer)); buffer = []; index += 1; continue
+        if depth == 0 and char in "\r\n":
+            parts.append("".join(buffer)); buffer = []
+            while index < len(text) and text[index] in "\r\n":
+                index += 1
+            continue
+        if depth == 0 and char == "." and (index + 1 >= len(text) or text[index + 1] in " \t\r\n"):
+            parts.append("".join(buffer)); buffer = []; index += 1; continue
+        if (depth == 0 and text[index:index + 4].lower() == "then"
+                and (index == 0 or not text[index - 1].isalnum())
+                and (index + 4 >= len(text) or not text[index + 4].isalnum())):
+            parts.append("".join(buffer)); buffer = []; index += 4; continue
+        buffer.append(char)
+        index += 1
+    parts.append("".join(buffer))
+    return [re.sub(r"^(?:and|then)\s+", "", part.strip(" .!")) for part in parts if part.strip(" .!")]
 _AND = re.compile(r"\s+and\s+(?:then\s+)?", re.IGNORECASE)
 _TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|current time|what(?:'s| is) the date|"
                    r"what day is (?:it|today))\s*\??$", re.IGNORECASE)
@@ -405,8 +457,7 @@ class RulesPlanner:
         if len(text) > MAX_REQUEST_CHARS:
             return PlanningOutcome("blocked", reason=f"request is longer than {MAX_REQUEST_CHARS} characters")
 
-        clauses = [re.sub(r"^(?:and|then)\s+", "", c.strip(" .!"))
-                   for c in _SPLIT.split(text) if c.strip(" .!")]
+        clauses = _split_clauses(text)
         if len(clauses) > MAX_SUBTASKS:
             return PlanningOutcome(
                 "blocked", reason=f"request has {len(clauses)} clauses; at most {MAX_SUBTASKS} are supported")

@@ -498,3 +498,24 @@ def test_objective_evaluation_suite_runs_all_scenarios(tmp_path):
     assert sum(1 for s in report["scenarios"] if s["execution"] == "real") >= 15
     # the metric function is derived from results only (no self-reporting)
     assert compute_metrics([s for s in report["scenarios"]])["scenarios_total"] == len(SCENARIOS)
+
+
+def test_a_semicolon_inside_a_quoted_command_is_one_step(app_factory):
+    """Mission 014: `run python3 -c 'print(1); print(2)'` was split at the ';' inside the quotes.
+
+    The command was torn in half, the argv became invalid and the objective failed for a reason that
+    had nothing to do with the command. A quoted argument is part of one clause, not a separator.
+    """
+    app = app_factory()
+    view = app.objectives.submit("run python3 -c 'print(1); print(2)'")
+    steps = view["plan"]["steps"]
+    assert len(steps) == 1                       # one command, not two broken halves
+    assert steps[0]["capability"] == "computer.launch"
+    assert view["objective"]["outcome"] == ObjectiveOutcome.COMPLETED.value
+
+
+def test_unquoted_semicolons_still_create_separate_steps(app_factory):
+    """The quote-aware splitter must not change the behaviour it was written to preserve."""
+    app = app_factory()
+    view = app.objectives.submit("search my memory for the deploy window; what time is it")
+    assert len(view["plan"]["steps"]) == 2
