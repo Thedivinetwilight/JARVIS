@@ -10,10 +10,17 @@ correctly stop for approval are not counted as completed), `eval cognition` **13
 **14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
 
 **Release status: release candidate, not 1.0.0.** PR #3 is open and unmerged by instruction; the
-branch is pushed to `origin`. The CI result for the previous commit `7712476` was green on push and
-red on the pull-request run for Python 3.10 only (logs unavailable from this session); the RC commit
-has its own run — no green claim is made for it before it exists. No package-index or GitHub release
-was published.
+branch is pushed to `origin`. **CI verified green on commit `4e0168c`**: push run
+[47044075279](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47044075279) and pull-request
+run [47044082010](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47044082010) — five jobs
+each (`package`, `test (3.10)`, `test (3.11)`, `test (3.12)`, `test (3.13)`), all `success`.
+Earlier commits in this mission ([`8f27680`](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47042442526),
+`da239ef`) had a red PR run while the identical push run was green; the annotations identified a
+flaky erasure assertion, not a product defect: the residue helper searched bare five-digit markers
+that can occur incidentally in timestamps, session ids or durations. The markers are now anchored
+(`k91357q`, `k24680q`); the full suite passes on this tree (**686 passed**, re-run after the fix) and
+both CI runs are green on that change. No
+package-index or GitHub release was published.
 
 **Repository history note (honest):** after a sandbox reset the branch was at `64739fe` with the
 Missions 004–008 work present as uncommitted files. It was committed as `2ffafd6`

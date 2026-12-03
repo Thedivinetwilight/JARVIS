@@ -40,6 +40,9 @@ Missions 011 (unified integration) and 012 (hardening, product experience, relea
 - `GET /v1/audio/capabilities` → HTTP 500 for scoped audio tokens (stale key after voice inventory
   normalisation).
 - API token no longer printed in the service URL when stdout is not a terminal (journal leakage).
+- Intermittent CI failure in the erasure suite: the residue check used bare five-digit markers that
+  can occur incidentally in timestamps/session ids. Markers are now anchored (`k91357q`, `k24680q`);
+  the product's forget/checkpoint behaviour was correct and is unchanged.
 
 ### Security
 - New opt-in `JARVIS_TRUSTED_HOST_SUFFIXES` for a reverse proxy the owner controls; default empty,
