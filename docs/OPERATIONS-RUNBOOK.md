@@ -6,6 +6,12 @@ validation machine before it was written down; commands that could not be execut
 
 *Version `1.0.0rc1` · merged commit `6579bf7` · release lock `898d919` · 2026-12-04*
 
+> **Windows:** the installer in §2 is a POSIX shell script. On Windows use
+> `scripts/windows/install.py` instead — same steps, no bash — and read
+> `docs/WINDOWS-DEPLOYMENT.md` before you start. Windows-specific commands, permissions (`icacls`),
+> autostart options and local-model setup are all there, with the Windows steps marked UNVERIFIED
+> because no Windows machine was available to the build environment.
+
 ---
 
 ## 0. The five-minute version
@@ -53,6 +59,7 @@ jarvis diagnostics       # is everything healthy? what is paused? what needs me?
 | Backups | `$JARVIS_HOME/backups/` | `jarvis-<timestamp>.sqlite3` + pre-restore copies |
 | Workspace | `$JARVIS_WORKSPACE` (default: **current directory**) | set it explicitly — see §4 |
 | Service log | wherever you redirect stdout | systemd: `journalctl --user -u jarvis.service` |
+| **Windows equivalents** | `%LOCALAPPDATA%\JARVIS\{venv,bin}` for program and launcher; `%USERPROFILE%\.jarvis` for data | see `docs/WINDOWS-DEPLOYMENT.md` §3 |
 
 **Set `JARVIS_WORKSPACE` explicitly.** If it is unset, JARVIS resolves it to `.` — the directory you
 happen to start it from — and that becomes the folder it may read. That is almost never what an owner
@@ -114,6 +121,26 @@ jarvis backup --out ~/jarvis-backup-$(date +%F).sqlite3
 ```
 
 ---
+
+### 2.4 Windows
+
+`scripts/install.sh` is bash and will not run in `cmd.exe` or PowerShell. The equivalent is a Python
+script (Python is required anyway), executed from the checkout:
+
+```powershell
+python scripts\windows\install.py --dry-run          # review: creates nothing
+python scripts\windows\install.py --home C:\JARVIS\data --workspace C:\JARVIS\workspace
+```
+
+It creates a private venv under `%LOCALAPPDATA%\JARVIS`, writes `jarvis.cmd` into
+`%LOCALAPPDATA%\JARVIS\bin`, initialises the database and prints next steps; `--uninstall` removes
+the program and keeps data. Full detail, including ACLs, Ollama/qwen2.5:3b configuration and the
+acceptance checklist: **`docs/WINDOWS-DEPLOYMENT.md`**.
+
+Two Windows facts worth knowing before you start: JARVIS's `chmod 700/600` calls are best-effort
+no-ops on Windows (use `icacls` if you need owner-only folders), and Windows has neither `/proc` nor
+the `resource` module, so `diagnostics` reports `rss_mb: null` and no load average — that is correct,
+not a fault.
 
 ## 3. Configuration
 
@@ -532,6 +559,10 @@ Two things to know before you enable it:
   unit.
 * Stopping the unit is not the kill switch: it leaves `runtime.enabled` where you set it, exactly
   like `Ctrl+C`.
+
+Windows: there is no service file and nothing is installed at logon. The options (manual start, Task
+Scheduler, Startup shortcut), the exact commands and their rollback are in
+`docs/WINDOWS-DEPLOYMENT.md` §8 — **UNVERIFIED**, no Windows machine was available.
 
 Termux (Android): `scripts/termux-boot.sh` exists for boot-time supervision. **UNVERIFIED** — no
 Android device was available to this mission. Windows: there is no service file; run `jarvis up` in

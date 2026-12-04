@@ -14,8 +14,13 @@ not a fault in JARVIS.
 from __future__ import annotations
 
 import os
-import resource
+import sys
 import time
+
+try:                                    # POSIX only: Windows CPython ships no `resource` module
+    import resource
+except ImportError:                     # pragma: no cover - Windows
+    resource = None                      # type: ignore[assignment]
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +44,13 @@ def _read_int(path: Path) -> int | None:
 
 
 def _rss_mb() -> float | None:
-    # Linux exposes VmRSS; macOS has no /proc, so fall back to ru_maxrss (bytes on macOS).
+    """Resident memory in MiB, or ``None`` where the platform does not expose it.
+
+    Linux reads VmRSS; macOS reports bytes from ``ru_maxrss``; Windows has neither /proc nor the
+    ``resource`` module, so it returns ``None`` and diagnostics reports the field as unavailable
+    instead of inventing a number. (Mission 016: this file used to import ``resource`` unconditionally
+    and call ``os.uname()``, which made `jarvis diagnostics` and `/v1/diagnostics` fail on Windows.)
+    """
     status = Path("/proc/self/status")
     if status.exists():
         try:
@@ -48,10 +59,12 @@ def _rss_mb() -> float | None:
                     return round(int(line.split()[1]) / 1024.0, 1)
         except OSError:
             pass
+    if resource is None:                    # Windows
+        return None
     peak = getattr(resource.getrusage(resource.RUSAGE_SELF), "ru_maxrss", None)
     if peak is None:
         return None
-    return round(peak / (1024.0 * 1024.0 if os.uname().sysname == "Darwin" else 1024.0), 1)
+    return round(peak / (1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0), 1)
 
 
 def _threads() -> int | None:
@@ -66,6 +79,8 @@ def _threads() -> int | None:
 
 
 def _cpu_seconds() -> float | None:
+    if resource is None:                    # Windows
+        return None
     try:
         usage = resource.getrusage(resource.RUSAGE_SELF)
         return round(usage.ru_utime + usage.ru_stime, 2)

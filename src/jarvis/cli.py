@@ -385,7 +385,30 @@ def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start
         print("Stopped. Data is committed; start again with `jarvis up`.", flush=True)
 
 
+def _use_utf8_stdio_on_windows(platform: str | None = None) -> None:
+    """Make text output deterministic on Windows.
+
+    Windows consoles default to an ANSI/OEM code page and, when stdout is redirected to a file or a
+    pipe, Python encodes with that code page. JARVIS prints `→`, `✓`, `✗` and `₹`; under cp1252 (or
+    cp437) `jarvis capabilities` failed with `'charmap' codec can't encode character '\u2192'`
+    (Mission 016, reproduced with PYTHONIOENCODING=cp1252). Reconfiguring the streams is a no-op on
+    the POSIX side and harmless on a real Windows console, which Python drives through the wide-char
+    console API rather than by encoding bytes.
+    """
+    if (platform if platform is not None else sys.platform) != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):        # a stream we do not own; leave it alone
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
+    _use_utf8_stdio_on_windows()
     args = build_parser().parse_args(argv)
     try:
         settings = Settings.load()
