@@ -161,6 +161,7 @@ is the run whose numbers belong to the release candidate.
 | 0.44 | 34.1 | 36.1 | 0.38 | 3 | 7 | 892 | 83 | 0 | no |
 | 0.50 | 33.9 | 37.1 | 0.43 | 3 | 7 | 1100 | 93 | 0 | no |
 | 1.00 | 34.9 | 38.1 | 0.43 | 3 | 7 | 1708 | 188 | 0 | no |
+| 1.18 (end) | 35.2 | 38.1 | 0.43 | 3 | 7 | 2036 | 223 | 0 | **yes — 1 224 s** |
 
 **One hour, 192 requests, zero failures, zero tracebacks** — the first run in this mission with a
 clean sheet across the board, including the interrupted probe (3/3 ok) that failed on runs B and C
@@ -175,10 +176,29 @@ bursts 6/6 200.6 ms, invalid-input probes 3/3 1.5 ms.
 The run continues towards 24 h of *active* time. Every sample so far shows `suspended: false` and a
 regular 30 s gap, so nothing has been absorbed silently.
 
-After the owner's merge decision on 2026-12-04 this run keeps going, because the release decision
-did not depend on it and a 24 h figure is still worth having. If the container is suspended the gap
-is recorded, the run is closed with the active hours it actually achieved, and a new run is started
-(numbered E) rather than presenting a suspended run as continuous.
+**Run D closed at 1.18 h active / 1.51 h wall.** At 11:19:15Z the host suspended the container for
+1 224 s (20.4 min); the sampler records it (`gap_s 1224`, `suspended: true`) and the run is not
+presented as continuous. On resume the service answered the next request normally, and the workload
+did not lose a single request across the suspension: **223 requests, 223 successful, 0 failures,
+0 tracebacks** for the whole run, median 74.3 ms, p95 183.9 ms.
+
+This is the release candidate's soak record, and it is the cleanest of the mission: an hour of
+continuous operation with zero failures, then a 20-minute environment suspension absorbed without a
+lost request, a restarted worker or a catch-up storm.
+
+### Run E — the merged release, started 2026-12-04T11:28:22Z
+
+Started immediately after the owner authorized the merge, on the merged tree (`src` `508b1c0…`,
+unchanged), with a fresh home (`/tmp/m14e/home`), workspace and port (8823). Port 8823 is free of the
+earlier runs so no data is mixed. It runs under the policy the owner set: active hours are counted,
+a suspension is closed out rather than hidden, and the next run starts fresh.
+
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.03 | — | — | — | 3 | 7 | 624 | 4 | 0 | no |
+
+Run E is **in progress**; it is the run that carries the 24 h attempt, and its table is extended at
+each checkpoint.
 
 Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
 during it, the gap is recorded rather than absorbed (see the run A incident).

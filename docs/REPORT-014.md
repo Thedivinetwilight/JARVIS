@@ -174,18 +174,29 @@ use the configured base URL. This is the run whose numbers belong to the release
 | 0.50 | 33.9 | 37.1 | 3 | 7 | 1100 | 93 | 0 | no |
 | 1.00 | 34.9 | 38.1 | 3 | 7 | 1708 | 188 | 0 | no |
 
-Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`). Its first
-hour: **192 requests, 192 successful, 0 failures, 0 tracebacks** (median 72.5 ms, p95 171.8 ms), RSS
-34.9 MB with a 38.1 MB peak, 3 threads and 7 descriptors flat, database 1708 KB. The
-interrupted-connection probe passed 3/3 — it now uses the configured base URL, which confirms that
+**Run D closed at 1.18 h active / 1.51 h wall: 223 requests, 223 successful, 0 failures, 0
+tracebacks** (median 74.3 ms, p95 183.9 ms), RSS 35.2 MB with a 38.1 MB peak, 3 threads and 7
+descriptors flat, database 2036 KB. Its first hour was 192/192 with zero tracebacks, and the
+interrupted-connection probe passed 4/4 — it now uses the configured base URL, which confirms that
 the earlier refusals in runs B and C were its own bug and not the server's.
+
+At 11:19:15Z the host suspended the container for **1 224 s (20.4 min)**. The sampler flagged it
+(`gap_s 1224`, `suspended: true`); the run is closed at the active time it achieved and is not
+presented as continuous. On resume the workload lost **no** request: no retry storm, no restarted
+worker, no duplicated work.
+
+**Run E — the merged release, started 2026-12-04T11:28:22Z.** Fresh home, workspace and port, on the
+merged tree (`src/` unchanged), and it is the run that carries the 24 h attempt under the owner's
+policy: count active hours, close out a suspension rather than hide it, start fresh afterwards. Its
+table is in `docs/SOAK-REPORT.md`.
 
 ### What can and cannot be claimed
 
 * **Claimed:** 1.02 h of continuous operation on the pre-fix build (192/192 requests, 8 client
   disconnect tracebacks, all later fixed), 1.03 h on `d36e4b2` and 0.56 h on `bdf2897` with every
-  ordinary request succeeding, and **1.02 h on the final candidate with 192/192 requests, zero
-  failures and zero tracebacks**, continuing towards 24 h. In every run:
+  ordinary request succeeding, and **1.18 h on the final candidate with 223/223 requests, zero
+  failures and zero tracebacks**, closed by a recorded 20.4 min host suspension, with run E carrying
+  the 24 h attempt after the merge. In every run:
   flat thread and descriptor counts (3 and 7), bounded memory (31–36 MB, peak under 40 MB), and
   linear database growth (≈1.5 MB per 100 requests, documented in `docs/TROUBLESHOOTING.md`).
 * **Not claimed:** a completed 24 h continuous soak. The host suspended the container during run A
@@ -562,6 +573,10 @@ soak is to continue counting *active* hours after the merge, restarting as a new
 suspends the container again. Nothing in this report was changed to obtain that approval: the one
 defect that turned out not to exist was withdrawn and reverted before the request was made (§A).
 
+**Merged:** PR #3 was merged into `arena/07f8421e-jarvis` on 2026-12-04 at 11:28:06Z, merge commit
+**`6579bf7`**, with the candidate's CI green on 3.10, 3.11, 3.12, 3.13 and the package job. The soak
+continued afterwards as run E; a released product is not a reason to stop watching it.
+
 Gates (the thirteen gates of the mission brief, in the brief's order):
 
 | Gate | Requirement | Status | Evidence |
@@ -574,7 +589,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | G6 | Security and permission boundaries verified | **PASS** | §E P1–P6, §F N1; security audit 29/29; 87 security tests; boundary note R11 recorded |
 | G7 | Local-first behaviour verified | **PASS** | §F — 17/17 offline checks, static + runtime network audit, no telemetry, no hidden cloud fallback |
 | G8 | Recovery and database integrity verified | **PASS** | §D — SIGKILL, corrupt DB, restore with quarantine, five restart cycles, migrations at startup, `quick_check`/FK clean |
-| G9 | Extended reliability testing completed **or limitation explicitly documented** | **LIMITATION DOCUMENTED — not passed as a 24 h test** | §C — run A measured 1.02 h of active operation before the host suspended the container for 14.68 h (recorded, not hidden); run D on the final candidate reached 1.02 h with 192/192 requests, zero failures and zero tracebacks and is still running; the environment cannot guarantee an uninterrupted 24 h window, so 24 h is not claimed |
+| G9 | Extended reliability testing completed **or limitation explicitly documented** | **LIMITATION DOCUMENTED — not passed as a 24 h test** | §C — run A measured 1.02 h of active operation before the host suspended the container for 14.68 h (recorded, not hidden); run D on the final candidate reached 1.18 h with 223/223 requests, zero failures and zero tracebacks before a recorded 20.4 min host suspension, and run E (merged release) is attempting the 24 h figure; the environment cannot guarantee an uninterrupted 24 h window, so 24 h is not claimed |
 | G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
 | G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R12 with repro, impact, security implication, disposition (4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation) |
 | G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
