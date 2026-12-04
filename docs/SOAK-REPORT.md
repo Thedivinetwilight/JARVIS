@@ -115,12 +115,36 @@ sampler records wall time, monotonic time, `gap_s`, `suspended` and `peak_gap_s`
 suspension shows up in the data instead of looking like quiet operation. Raw data:
 `/tmp/m14b/metrics.jsonl`, `/tmp/m14b/workload.jsonl`, `/tmp/m14b/logs/service.log`.
 
-| active h | RSS MB | peak MB | threads | fds | db KB | requests | failures | suspended? |
-|---|---|---|---|---|---|---|---|---|
-| 0.02 | 32.4 | 32.4 | 3 | 7 | 620 | 3 | 0 | no |
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | requests | failures | suspended? |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.02 | 32.4 | 32.4 | — | 3 | 7 | 620 | 3 | 0 | no |
+| 0.25 | 34.8 | 36.3 | 0.41 | 3 | 7 | 876 | 46 | 0 | no |
+| 0.50 | 33.9 | 36.7 | 0.38 | 3 | 7 | 1132 | 93 | 1 | no |
+| 1.00 | 34.5 | 38.2 | 0.40 | 3 | 7 | 1704 | 188 | 3 | no |
 
-Run B is **in progress**. Its table is extended at each checkpoint; anything not in the table has not
-happened yet.
+Run B's three failures are all the driver's deliberate *interrupted-connection* probe
+(`Connection refused`), not ordinary requests: the probe opens a raw socket during a 5-request burst
+and the kernel refused it because the listen backlog was the stdlib default of 5. That is **defect #8**
+in `docs/REPORT-014.md` — found by this run, fixed in the candidate (`bdf2897`,
+`request_queue_size = 64`). Every ordinary request in run B succeeded: chat 90/90, memory 17/17,
+memory search 16/16, objective 11/11, state 23/23, diagnostics 16/16, schedules 8/8, dashboard 3/3,
+bursts 6/6.
+
+Run B was stopped after its 1 h checkpoint because the candidate changed underneath it (defect #8).
+Its data is kept, not merged into run C's.
+
+## Run C — locked candidate (`bdf2897`), 2026-12-04T09:23:26Z
+
+Fresh home `/tmp/m14c/home`, workspace `/tmp/m14c/ws`, service on port 8821, same workload and the
+same gap-aware sampler. Raw data: `/tmp/m14c/metrics.jsonl`, `/tmp/m14c/workload.jsonl`,
+`/tmp/m14c/logs/service.log`.
+
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | requests | failures | suspended? |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.00 | — | — | — | — | — | — | 0 | 0 | — |
+
+Run C is **in progress** at the time of writing. Its table is extended at each checkpoint; anything
+not in the table has not happened yet.
 
 ## What the runs have shown
 

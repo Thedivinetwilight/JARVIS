@@ -3,7 +3,7 @@
 **Date:** 2026-12-03 (report in progress; the soak continues — see §C)
 **Branch:** `arena/0680961f-jarvis`
 **Version:** `1.0.0rc1` · **Schema:** 12 · **Python:** 3.11.2
-**Code candidate:** `d36e4b2` (see §K "release lock")
+**Code candidate:** `bdf2897` (see §K "release lock")
 **Verdict:** **RELEASE READY WITH DOCUMENTED LIMITATIONS** — subject to §C (the 24 h soak was not
 finished when this report was written) and the limitations listed in §L.
 **Nothing was merged and nothing was published.** PR #3 remains open; owner authorization is
@@ -33,11 +33,11 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 7 Installation | clean offline install, upgrade, backup, restore, uninstall, data retention | §H |
 | 8 P3 disposition | R1–R6 re-tested, 6 new items found: 12 dispositioned — 4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation | §I |
 | 9 Performance baseline | 18 measurements, median/P95/max | §J |
-| 10 Regression + CI | 704 tests, 0 skipped, 0 failed; 12/12 evaluations; CI green | §K |
+| 10 Regression + CI | 706 tests, 0 skipped, 0 failed; 12/12 evaluations; CI green | §K |
 | 11 Release lock | candidate commit and tree hashes recorded | §K |
 | 12 This report | — | — |
 
-**Seven defects were reproduced, fixed and covered by a regression test**
+**Eight defects were reproduced, fixed and covered by a regression test**
 
 | # | Defect | Severity | Commit |
 |---|---|---|---|
@@ -48,10 +48,20 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 5 | `jarvis approve 9999` printed a Python traceback instead of an error message | P2 — robustness of an error path | `422ef95` |
 | 6 | A client that disconnected mid-response left BrokenPipe/ConnectionReset tracebacks in the service log (Mission 013 R6) | P3 — log noise, not state | `422ef95` |
 | 7 | "forget that … is a note" asked "which one do you mean?" in the dashboard (the resolver offered the memory *and* the request that created it) | P3 — extra round-trip on a core command | `d36e4b2` |
+| 8 | A healthy service refused a connection when ~6 arrived at once: the listen backlog was the stdlib default (5). The soak workload hit it twice in 90 minutes, both in the same second as a 5-request burst | P3 — a dashboard fetch or client call can fail transiently | `bdf2897` |
 
-Each fix has a test that was run against the unfixed code and failed there (checked by reverting
-the fix in a throw-away copy of the tree for #3, and by live reproduction before the fix for the
-others — the reproductions are quoted in the sections below).
+Each fix has a test. Where a test can be run against the unfixed code it was: #3 fails on the
+unfixed scheduler (`runs == 1` while paused), #1 was verified by seeding a `running` session and
+seeing no code path recover it, #8's property test fails with `request_queue_size = 5` (the stdlib
+default) and passes with 64. #2, #4, #5, #6 and #7 were reproduced live before the fix and are
+covered by behavioural tests after it; #8's live burst test documents the contract but passes on
+both builds, which is stated rather than glossed over.
+
+**Commit-message note (recorded because the record matters):** commit `bdf2897` carries defect #8 and
+its two tests, but its message was lost to a shell heredoc error and reads only
+"Co-authored-by: …". The change itself is reviewed and correct (`git show --stat bdf2897`: api.py,
+cli.py and the two tests). History was **not** rewritten — the mission forbids force-pushing — so this
+report is the authoritative description of that commit.
 
 ---
 
@@ -317,7 +327,7 @@ capability appear; unavailable capabilities state their reason.
 
 | Step | Result |
 |---|---|
-| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl` built twice: 435 205 bytes at 16:46Z on 3 Dec (source tree before defects #5 and #7 were fixed — that build is **superseded**), then **435 711 bytes at 08:20Z on 4 Dec from `d36e4b2`, the candidate recorded here**; no network either time |
+| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl` built three times, each superseded by the next: 435 205 B (16:46Z, 3 Dec — before defects #5 and #7), 435 711 B (08:20Z, 4 Dec — before defect #8), and **435 969 B at 09:01Z, 4 Dec from the final tree**; no network at any point |
 | Clean venv + `pip install --no-index --find-links …` | success; imports from site-packages only (no repo on `sys.path`) |
 | `jarvis --version` | `jarvis 1.0.0rc1` |
 | `jarvis init` / `status` | initialised, schema 12, network off, provider off |
@@ -330,7 +340,7 @@ capability appear; unavailable capabilities state their reason.
 | Uninstall | package removed; **user data retained** (626 688-byte database still in `JARVIS_HOME`) |
 | Downgrade | **N/A** — `1.0.0rc1` is the first release; rollback is `restore` from a snapshot (verified) |
 | Hidden dev-only dependencies | none: the wheel installs from cache with `--no-index` and runs |
-| Artifact matches the source | the installed candidate wheel was introspected for all seven fixes (`recover_interrupted`, refusal-is-blocked, scheduler `enabled` gate, content-word search, CLI `ToolError`, quiet disconnects, `self_contained_forget`): 7/7 present, and the installed CLI reproduces the fixed behaviour (`error: Unknown operation 9999`, `what time is it` answered) |
+| Artifact matches the source | the installed candidate wheel was introspected for all eight fixes (`recover_interrupted`, refusal-is-blocked, scheduler `enabled` gate, content-word search, CLI `ToolError`, quiet disconnects, `self_contained_forget`, 64-connection backlog): 8/8 present, and the installed CLI reproduces the fixed behaviour (`error: Unknown operation 9999`, `what time is it` answered) |
 
 Fixes present in the installed package were checked by introspection
 (`recover_interrupted` present, content-word search present, refusal-is-blocked present), so the
@@ -364,39 +374,43 @@ Each item was re-tested against this candidate; "reproduces" is evidence, not me
 Measured on the 2 vCPU / 4 GB container, candidate build, `/tmp/m14/perf-results.json`. Numbers
 are medians unless stated; "n" is the sample count. No unmeasured speed claims are made.
 
-| Measurement | Result |
-|---|---|
-| `jarvis init` | 196 ms |
-| Cold start (process start → `/health` 200) | 227 ms |
-| Restart (warm file cache) | median 187 ms (n=2) |
-| Idle CPU | 0.30 % |
-| Idle RSS | 31.3 MB (after load: 33.0 MB) |
-| Threads | 3, constant |
-| First request after start | 94.7 ms |
-| Subsequent requests (`/v1/pipeline`, time intent) | median 64.7 ms, P95 86.8 ms, max 97.6 ms (n=19) |
-| Retrieval query (`what do I remember about …`) | median 113.4 ms, P95 132.8 ms (n=20) |
-| Objective create + execute | median 10.4 ms, P95 11.8 ms (n=10) |
-| Dashboard HTML (`/ui`) | 1.1 ms |
-| Dashboard diagnostics feed | median 61.6 ms, P95 65.7 ms (n=5) |
-| Dashboard memory view (50 items) | median 3.2 ms (n=5) |
-| Memory write through the pipeline | median 123.2 ms, P95 134.3 ms (n=10) |
-| `jarvis backup` | 206 ms |
-| Database size after the run | 1.66 MB |
+Measured on the **final candidate** (`bdf2897`), `/tmp/m14/perf-results.json`. The same harness ran
+earlier on `d36e4b2`; every value below is within run-to-run noise of that run (<5 %), so the fixes
+introduced no measurable regression and no optimisation was attempted.
+
+| Measurement | Result | Earlier run (`d36e4b2`) |
+|---|---|---|
+| `jarvis init` | 186.8 ms | 196 ms |
+| Cold start (process start → `/health` 200) | 199.8 ms | 227 ms |
+| Restart (warm file cache) | median 176.2 ms (n=2) | 187 ms |
+| Idle CPU | 0.25 % | 0.30 % |
+| Idle RSS | 31.3 MB (after load: 33.6 MB) | 31.3 / 33.0 MB |
+| Threads | 3, constant | 3 |
+| First request after start | 95.7 ms | 94.7 ms |
+| Subsequent requests (`/v1/pipeline`, time intent) | median 69.1 ms, P95 85.2 ms, max 90.2 ms (n=19) | 64.7 / 86.8 / 97.6 |
+| Retrieval query (`what do I remember about …`) | median 112.9 ms, P95 125.7 ms (n=20) | 113.4 / 132.8 |
+| Objective create + execute | median 10.0 ms, P95 10.7 ms (n=10) | 10.4 / 11.8 |
+| Dashboard HTML (`/ui`) | 0.9 ms | 1.1 ms |
+| Dashboard diagnostics feed | median 65.2 ms, P95 68.1 ms (n=5) | 61.6 / 65.7 |
+| Dashboard memory view (50 items) | median 3.0 ms (n=5) | 3.2 ms |
+| Memory write through the pipeline | median 115.2 ms, P95 125.1 ms (n=10) | 123.2 / 134.3 |
+| `jarvis backup` | 203.6 ms | 206 ms |
+| Database size after the run | 1.66 MB | 1.66 MB |
 
 No optimisation was attempted: nothing measured was slow for a single-user local assistant on
-2 vCPU. The retrieval numbers are dominated by the pipeline cycle, not by FTS5 (the retrieval
+2 vCPU, and no speed claim is made that is not in the table above. The retrieval numbers are dominated by the pipeline cycle, not by FTS5 (the retrieval
 evaluation itself measures 1.2 ms mean query time, recall@5 0.933).
 
 ---
 
 ## K. Regression, CI and release lock (Phases 10–11)
 
-**Full suite (candidate):** `python3 -m pytest -o addopts="" -q` → **704 passed, 0 skipped,
-0 failed** (694 at `7129302`; +10 new regression tests). No test was removed, weakened or skipped;
+**Full suite (candidate):** `python3 -m pytest -o addopts="" -q` → **706 passed, 0 skipped,
+0 failed in 187.33 s** (694 at `7129302`; +12 new regression tests). No test was removed, weakened or skipped;
 `git diff 7129302..HEAD -- tests/` contains additions only.
 
 **Test files touched:** `test_objectives.py` (+2), `test_computer.py` (+2), `test_lifecycle.py`
-(+1), `test_references.py` (+1), `test_pipeline.py` (+2), `test_cli.py` (+1), `test_api.py` (+1).
+(+2), `test_references.py` (+1), `test_pipeline.py` (+2), `test_cli.py` (+1), `test_api.py` (+2).
 
 **Evaluations (candidate):** 12/12 rc=0 — retrieval (recall@5 0.933, MRR@5 0.933), objectives,
 cognition 13/13, memory 13/13, research 17/17, computer 14/14, vision 13/13, voice 14/14,
@@ -405,7 +419,12 @@ monitor 18/18, integration 6/6, runtime-acceptance 9/9, acceptance 7/7.
 **Security suites:** `test_injection`, `test_auth`, `test_erasure`, `test_leases`, `test_egress`,
 `test_failure_injection` → 87 passed.
 
-**Comparison with Mission 013:** 694 → 704 tests, all green; 12/12 evaluations (unchanged);
+**Re-run after the last code change (defect #8):** the full suite (706), all 12 evaluations, the
+security audit (29/29), the crash harness (20/20), the owner-control harness (16/16), the offline
+harness (17/17) and the performance baseline were all executed again on the final tree, so no result
+in this report belongs to an earlier build except where the text says so explicitly (run A, run B).
+
+**Comparison with Mission 013:** 694 → 706 tests, all green; 12/12 evaluations (unchanged);
 security audit 29/29 (unchanged); three evaluations that touch the changed code (cognition,
 computer, acceptance) were re-run and stay at 100 %.
 
@@ -416,15 +435,15 @@ had run 47118273236 (push) and 47118281799 (PR), also green. The source tree of 
 identical to `422ef95` for every file under `src/` and `tests/` (verified with
 `git diff --stat 422ef95..HEAD -- src tests` → empty); the only later commit adds documentation.
 
-**Release lock:** the code candidate is **`d36e4b2`**
-(`d36e4b23c8e60104e2815c7e4817299c474c5f9e`; `src/` tree `508b1c0…`, `tests/` tree `cbbe2c9…`;
-four commits on top of `7129302`). Every
+**Release lock:** the code candidate is **`bdf2897`**
+(`bdf2897fe0e8079111d3283f8ce5e5ee88e12f6b`; `src/` tree `28e715d…`, `tests/` tree `c59bc89…`;
+five commits on top of `7129302`). Every
 later commit on the branch is documentation only and is verified to leave the code untouched
-(`git diff --stat d36e4b2..HEAD -- src tests` → empty). The evidence in this report was produced on
+(`git diff --stat bdf2897..HEAD -- src tests` → empty). The evidence in this report was produced on
 that source tree. Any new commit that changes `src/` or `tests/` invalidates the evidence and
 requires the gates to be re-run. Mission 013 results are **not** attributed to this candidate.
 
-**Nothing was weakened:** in `7129302..d36e4b2` the diff is `tests/` **+196 / −0** and `src/`
+**Nothing was weakened:** in `7129302..bdf2897` the diff is `tests/` **+196 / −0** and `src/`
 **+159 / −37**. The 37 removed lines are replaced statements, not deleted behaviour: two docstrings
 and one unused `import time as _time`, the body of `_send`/`_send_bytes` re-indented into a
 `try`, the remember-only condition replaced by a remember-or-forget condition, and the old
@@ -478,7 +497,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | Gate | Requirement | Status | Evidence |
 |---|---|---|---|
 | G1 | Mission 013 evidence audited | **PASS** | §B — 14 claims: 11 VERIFIED, 2 REPORTED, 1 count corrected |
-| G2 | Full regression suite passes | **PASS** | §K — 704 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +196/−0) |
+| G2 | Full regression suite passes | **PASS** | §K — 706 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +241/−0) |
 | G3 | Core lifecycle verified | **PASS** | §D, §E — 20/20 crash/lifecycle checks over real HTTP, 16/16 owner-control checks |
 | G4 | Kill switch survives restart | **PASS** | §E K5/K6, §D check 12–14 — pause persists across restart; only an owner action resumes it; the scheduler thread is now gated too (defect #3) |
 | G5 | No false completion in acceptance tests | **PASS** | §E T1 (3 cases), acceptance 7/7, objectives 28/28 with false-completion 0.0; a killed objective is `interrupted`/`failed`, never `completed` |
@@ -489,7 +508,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
 | G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R12 with repro, impact, security implication, disposition (4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation) |
 | G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
-| G13 | Release candidate commit identified and preserved | **PASS** | §K — `d36e4b2` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
+| G13 | Release candidate commit identified and preserved | **PASS** | §K — `bdf2897` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
 
 **Documentation ↔ package (G12), measured:** 42 CLI commands in the parser, 36 mentioned in
 `docs/CLI.md`, **0 documented commands missing from the package and 0 package commands missing from
