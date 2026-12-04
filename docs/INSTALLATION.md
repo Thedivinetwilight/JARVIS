@@ -1,5 +1,9 @@
 # Installation and first run
 
+> **Operating JARVIS day to day** — configuration, start/stop, approvals, kill switch,
+> backup/restore, maintenance and an owner-machine checklist: `docs/OPERATIONS-RUNBOOK.md`.
+> Verified against the merged release (`main` at `6579bf7`); see `docs/REPORT-015.md`.
+
 JARVIS is a per-user local service. Nothing runs as root, nothing is installed system-wide, and the
 only runtime dependency is Python ≥ 3.10 (standard library only).
 

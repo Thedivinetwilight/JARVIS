@@ -36,6 +36,13 @@ over from an earlier report.
 | Branch protection on `main` | **none** (`protected: false`, no required checks) | `gh api …/branches/main` | VERIFIED |
 | Package publication | **not published** — `pypi.org/pypi/jarvis-assistant/1.0.0rc1` → **404** | HTTPS GET to PyPI | VERIFIED |
 
+### A.0 The identifiers in the mission brief were checked, not assumed
+
+| Brief says | Repository says | Match |
+|---|---|---|
+| merged commit `6579bf70f7102559d9fdf1915f2af079b5fd2194` | `git rev-parse origin/main` → `6579bf70f7102559d9fdf1915f2af079b5fd2194` | **exact** |
+| release lock `898d919c613a2d4072b5ae5ef81dd27126485ab0` | `git rev-parse 898d919` → `898d919c613a2d4072b5ae5ef81dd27126485ab0` | **exact** |
+
 ### A.1 Two history facts worth knowing
 
 1. **`main`'s first-parent line is trivial.** Its only pre-merge content is `210379a` *"Initial
