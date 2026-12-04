@@ -22,8 +22,18 @@ release, no tag. Release lock for executable code: `898d919`.
   probing the wrong port; the change was reverted in `e231099` and the episode is recorded in
   `docs/REPORT-014.md` §A.
 
-### Added
-- `docs/OPERATIONS-RUNBOOK.md` — the owner's operating manual (install, configuration, lifecycle,
+### Windows (Mission 016)
+- **Fixed two Windows blockers**: `diagnostics` no longer imports `resource` unconditionally or calls
+  `os.uname()` (it made `jarvis diagnostics`, `/v1/diagnostics` and `jarvis soak` fail on Windows), and
+  the CLI now reconfigures its streams to UTF-8 on `win32` so output containing `→`/`✓`/`₹` survives a
+  redirected cp1252 console. Guarded so Linux behaviour is unchanged; six regression tests.
+- **Added** `scripts/windows/install.py` (native Windows install: isolated venv, `.cmd` launcher,
+  optional `icacls`, uninstall that keeps data), `scripts/windows/platform_probe.py` (simulated-Windows
+  compatibility probe) and `scripts/windows/measure_local_model.py` (latency/tokens/throughput through
+  the real gateway). Suite: 705 → **716 tests**.
+- **Added** `docs/WINDOWS-DEPLOYMENT.md` and `docs/REPORT-016.md`. Windows deployment, a real local
+  model and the intelligence scenarios are OWNER ACTION REQUIRED: no Windows machine was available.
+- `docs/OPERATIONS-RUNBOOK.md` (install, configuration, lifecycle,
   approvals, kill switch, security, backup/restore, maintenance, troubleshooting, owner checklist).
 - `docs/REPORT-015.md` — operational handover record; `docs/evidence/soak/` — raw soak evidence.
 

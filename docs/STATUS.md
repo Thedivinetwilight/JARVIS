@@ -1,4 +1,4 @@
-# Development status (authoritative) — updated 2026-12-04
+# Development status (authoritative) — updated 2026-12-04 (Mission 016)
 
 Version `1.0.0rc1` (release candidate, **merged**) · kernel generation `genesis-0.1` · **schema
 version 12** · default branch `main` at **`6579bf7`** (merge of PR #3) · release lock
@@ -25,6 +25,30 @@ running. Every long run was ended by a host suspension, recorded rather than hid
 
 **Operating instructions:** `docs/OPERATIONS-RUNBOOK.md`. **Handover record:**
 `docs/REPORT-015.md`.
+
+## Mission 016 — Windows owner deployment (2026-12-04, schema 12)
+
+Deployment and compatibility work for the owner's ASUS TUF FX505GT (Windows 11, CPU-only). **No
+Windows machine and no local model were reachable from the build environment**, so deployment and
+model integration on the target are OWNER ACTION REQUIRED, not done. Full record:
+[docs/REPORT-016.md](REPORT-016.md); Windows instructions: [docs/WINDOWS-DEPLOYMENT.md](WINDOWS-DEPLOYMENT.md).
+
+- **Two genuine Windows blockers found and fixed** (`f58c051`, working branch only — not merged):
+  `diagnostics.py` imported `resource` unconditionally and called `os.uname()`, which made
+  `jarvis diagnostics`, `/v1/diagnostics` (dashboard System view) and `python -m jarvis.soak` fail with
+  `ModuleNotFoundError`; and commands whose output contains `→`/`✓`/`₹` failed with
+  `UnicodeEncodeError` when stdout was redirected under a cp1252 code page. Both are now guarded and
+  pinned by six tests; the suite is **716 passed** (was 705), CI green on Python 3.10–3.13.
+- **Native Windows install path**: `scripts/windows/install.py` (isolated venv, `jarvis.cmd` with
+  `PYTHONUTF8=1`, optional `icacls` tightening, uninstall that keeps data). POSIX branch executed end
+  to end (install → memory write → uninstall → reinstall → memory read); the Windows branch is
+  dry-run and unit-tested only — **UNVERIFIED in execution**.
+- **Model measurement harness**: `scripts/windows/measure_local_model.py` reports latency, tokens,
+  throughput, provider outcomes and failures through the real gateway and, with `--pipeline`, through
+  `jarvis ask`. Verified against a stub server (SIMULATED: 121.7 ms median, 98 tok/s, 376 ms pipeline).
+- **Not done**: real `qwen2.5:3b` inference on the laptop (BLOCKED), the fifteen intelligence
+  scenarios (NOT TESTED), Windows performance and stability (NOT TESTED), ACL enforcement and
+  autostart (OWNER ACTION REQUIRED). No schema change, no dependency, no merge, no release.
 
 ## Mission 015 — final operational handover (2026-12-04, schema 12)
 
