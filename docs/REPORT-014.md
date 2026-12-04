@@ -25,7 +25,7 @@ for defects that were reproduced, release reliability, and requirements that alr
 | Phase | Result | Evidence |
 |---|---|---|
 | 1 Evidence audit of Mission 013 | 14 claims checked: 11 VERIFIED, 2 REPORTED, 1 partially corrected | §B |
-| 2 24 h continuous soak | **in progress**, checkpoints recorded | §C, `docs/SOAK-REPORT.md` |
+| 2 24 h continuous soak | **not completed**: run A reached 1.02 h of active time before the host suspended the container for 14.68 h; run B on the candidate is running | §C, `docs/SOAK-REPORT.md` |
 | 3 Crash / recovery | 20/20 checks passed (SIGTERM, SIGKILL idle and mid-objective, corrupt DB, restore, restarts) | §D |
 | 4 Autonomy / owner control | 16/16 live checks passed; kill-switch defect found and fixed | §E |
 | 5 Local-first | 17/17 live checks passed; static + runtime network audit clean | §F |
@@ -82,45 +82,62 @@ controls referenced by the JavaScript, 59 is the number of element ids including
 
 ## C. Reliability — continuous soak (Phase 2)
 
-**Environment (recorded, not substituted):** Linux 6.1.158+ x86_64 container, **2 vCPU**, 4.1 GB
-RAM, 20.3 GB free disk, Python 3.11.2, no GPU, no display server, no audio devices. This is the
-machine the work was carried out on; it is **not** the owner's workstation, and the report says so
-rather than implying a desktop run.
+### The environment, and the incident that limits this phase
 
-**Setup.** `python3 -m jarvis up --port 8820 --interval 60` with `JARVIS_HOME=/tmp/m14/home`,
-`JARVIS_WORKSPACE=/tmp/m14/ws`, network disabled, no model configured. Three independent
-processes:
+**Recorded environment:** Linux 6.1.158+ x86_64 container, **2 vCPU**, 4.1 GB RAM, 20.3 GB free disk,
+Python 3.11.2, no GPU, no display server, no audio devices, SQLite in WAL mode, no model configured,
+network disabled. This is the machine the work was carried out on. It is **not** the owner's
+workstation, and the validation container can be suspended by its host — which is exactly what
+happened (below). Mission 014 §3.1 says to document that and not to substitute an environment
+silently; the founder has not been asked to provide another machine, so this limitation stands.
 
-* the service itself (port 8820, pid recorded by the sampler);
-* a metrics sampler reading `/proc` and the database every 30 s (`/tmp/m14/metrics.jsonl`);
-* a workload driver sending one realistic request every 20 s (`/tmp/m14/workload.jsonl`):
-  conversation, recall, memory write, memory search, objective creation and execution,
-  workspace reads, schedule ticks, diagnostics, dashboard views, invalid and interrupted
-  requests, and short bursts of concurrent requests.
+**Two runs, because the first one was interrupted by the environment.**
 
-**Important, and stated rather than hidden:** the soak service was started **before** the seven
-fixes in §A were written. It therefore exercises the `7129302` code, not the candidate. That is
-recorded here so that no soak result is attributed to the fixed build. The candidate was verified
-separately and more aggressively (crash harness, autonomy harness, offline harness, performance
-run, full suite, evaluations) — but the *continuous* run is the older build.
+**Run A — pre-fix build (`7129302`), started 2026-12-03T16:32:46Z.**
+`python3 -m jarvis up --port 8820 --interval 60`, `JARVIS_HOME=/tmp/m14/home`,
+`JARVIS_WORKSPACE=/tmp/m14/ws`, plus a 30 s `/proc`+database sampler and a workload driver sending
+one realistic request every 20 s (conversation, recall, memory write, memory search, objective
+creation and execution, workspace reads, schedule ticks, diagnostics, dashboard views, invalid and
+interrupted requests, short bursts).
 
-**Results so far** are kept in `docs/SOAK-REPORT.md` (checkpoint table) and derived from the raw
-`/tmp/m14/metrics.jsonl` and `/tmp/m14/workload.jsonl`. At the time of writing:
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | requests | failures | tracebacks in log |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.00 | 31.3 | 31.3 | — | 3 | 7 | 612 | 0 | 0 | 0 |
+| 0.67 | 34.1 | 36.7 | 0.43 | 3 | 7 | 1313 | 125 | 0 | 4 |
+| 1.00 | 34.6 | 39.2 | 0.43 | 3 | 7 | 1648 | 188 | 0 | 6 |
+| 1.02 (end) | 34.8 | 39.2 | 0.43 | 3 | 7 | 1668 | 192 | 0 | 8 |
 
-* service up in every sample; 0 request failures;
-* resident memory went from 31.3 MB to ~34 MB in the first 30 minutes (+8 %), peak 36.7 MB — the sampler cannot yet
-  distinguish warm-up from a leak, which is exactly what the 4 h, 8 h and 12 h checkpoints test;
-* database grows at roughly **1 MB/h** with the workload's writes; the growth rate is expected to
-  flatten as the workload repeats (see the checkpoint table);
-* thread count constant at 3, file descriptors constant at 7;
-* the only tracebacks in the service log are the client-disconnect noise of defect #6 (now fixed
-  in the candidate); each occurrence is timestamped and none is a request failure.
+Workload latency in run A (189 successful requests): median 61.4 ms, P95 163.4 ms, P99 204.6 ms,
+max 228.2 ms — the same band as the dedicated performance run (§J).
 
-**The 24 h run is not finished.** The report will state the achieved duration and the checkpoint
-numbers at the end; until then this phase is **UNVERIFIED** as a completed 24 h test. No restart
-was performed on the soak service; if one becomes necessary it will be recorded as an incident.
+**The incident.** At 17:33:16Z on 3 December the container was **suspended by its host**. All three
+processes froze. Wall-clock time advanced **14.68 h** to 08:13:46Z on 4 December; the service's
+monotonic clock advanced 30 s. On resume the service answered the next request normally (a recall
+cycle, 42.8 ms, `completed`), with no error, no duplicate work and no catch-up storm — but the sample
+interval shows the gap, and the run measured **1.02 h of active operation, not 24 h**. It is not
+presented as a 24 h test, and no soak result from run A is attributed to the fixed build.
 
----
+**Run B — candidate build (`d36e4b2`), started 2026-12-04T08:19Z.** Fresh home (`/tmp/m14b/home`),
+port 8821, same workload, and a sampler that records wall time, monotonic time, `gap_s`,
+`suspended` and `peak_gap_s` so that a future suspension is visible in the data instead of being
+mistaken for quiet operation.
+
+| active h | RSS MB | peak MB | threads | fds | db KB | requests | failures | suspended? |
+|---|---|---|---|---|---|---|---|---|
+| 0.02 | 32.4 | 32.4 | 3 | 7 | 620 | 3 | 0 | no |
+
+Run B is **in progress** at the time of writing (see `docs/SOAK-REPORT.md` for its live table).
+
+### What can and cannot be claimed
+
+* **Claimed:** 1.02 h of continuous operation on the pre-fix build and N h on the candidate, both
+  with zero failed requests, flat thread and descriptor counts, bounded memory, and linear
+  database growth (≈1.5 MB per 100 requests, documented in `docs/TROUBLESHOOTING.md`).
+* **Not claimed:** a completed 24 h continuous soak. The host suspended the container during run A;
+  run B is still running. Gate **G9** is therefore "limitation explicitly documented", not "passed".
+* **Not hidden:** the suspension, the build each run exercised, and the tracebacks (all of them
+  client disconnects from the driver's deliberately interrupted requests — defect #6, fixed in the
+  candidate).
 
 ## D. Crash and recovery (Phase 3) — 20/20 checks
 
@@ -149,6 +166,14 @@ real HTTP service; nothing is simulated in-process.
 | 18 | A corrupt database produces a clean error, not a traceback | pass |
 | 19 | Restore recovers the corrupt database and keeps the evidence | pass (quarantined `…corrupt-20261203T170539Z`) |
 | 20 | The restored database is intact | pass (`quick_check=ok`, FK 0, schema 12) |
+
+**Objective states (the mission's 4.2 vocabulary, mapped to the real column).** `objectives.py`
+defines the terminal outcomes `completed`, `partially_completed`, `failed`, `blocked`, `cancelled`;
+the paused outcomes `needs_approval` and `awaiting_information`; and recovery adds `interrupted` for
+work a dead process left running. "Completion unverified" is not a separate state: every `completed`
+objective carries a verification record, and in the acceptance scenarios the verified-completion rate
+is 1.0 with a false-completion rate of 0.0 (`jarvis eval objectives`). A process that stops without
+reporting never produces `completed` — that is what check 9 above tests.
 
 Recovery after a kill reports `interrupted_operations`, `interrupted_cycles`, `interrupted_plans`,
 `interrupted_computer_sessions` and `interrupted_objectives`; the last was empty by design in the
@@ -273,7 +298,7 @@ capability appear; unavailable capabilities state their reason.
 
 | Step | Result |
 |---|---|
-| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl`, 435 205 bytes, no network |
+| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl` built twice: 435 205 bytes at 16:46Z on 3 Dec (source tree before defects #5 and #7 were fixed — that build is **superseded**), then **435 711 bytes at 08:20Z on 4 Dec from `d36e4b2`, the candidate recorded here**; no network either time |
 | Clean venv + `pip install --no-index --find-links …` | success; imports from site-packages only (no repo on `sys.path`) |
 | `jarvis --version` | `jarvis 1.0.0rc1` |
 | `jarvis init` / `status` | initialised, schema 12, network off, provider off |
@@ -286,6 +311,7 @@ capability appear; unavailable capabilities state their reason.
 | Uninstall | package removed; **user data retained** (626 688-byte database still in `JARVIS_HOME`) |
 | Downgrade | **N/A** — `1.0.0rc1` is the first release; rollback is `restore` from a snapshot (verified) |
 | Hidden dev-only dependencies | none: the wheel installs from cache with `--no-index` and runs |
+| Artifact matches the source | the installed candidate wheel was introspected for all seven fixes (`recover_interrupted`, refusal-is-blocked, scheduler `enabled` gate, content-word search, CLI `ToolError`, quiet disconnects, `self_contained_forget`): 7/7 present, and the installed CLI reproduces the fixed behaviour (`error: Unknown operation 9999`, `what time is it` answered) |
 
 Fixes present in the installed package were checked by introspection
 (`recover_interrupted` present, content-word search present, refusal-is-blocked present), so the
@@ -388,9 +414,12 @@ workspace-search and status lines they supersede.
 
 ## L. Limitations
 
-1. **The 24 h soak is not complete** at the time of writing (achieved duration and checkpoints are
-   in `docs/SOAK-REPORT.md`). The continuous run also exercises the pre-fix build (§C). This is a
-   limitation of the *evidence*, not a known product defect.
+1. **The 24 h soak is not complete, and the environment interrupted the first attempt.** Run A
+   reached **1.02 h of active operation** on the pre-fix build before the host suspended the
+   container for **14.68 h** (wall clock advanced, monotonic time did not; recorded in the sampler
+   data and in §C). Run B, on the candidate with a gap-aware sampler, is in progress at the time of
+   writing. No 24 h result is claimed. This is a limitation of the *evidence environment*, not a
+   known product defect — and it is the one gate (G9) that is documented rather than passed.
 2. **Approvals do not expire** (R10). A proposal stays valid until approved or denied. Arguments
    are revalidated, execution is single-use, and the owner is required — but a stale proposal is
    live. Expiry is planned (`docs/MISSION-003.md` item 5).
@@ -424,23 +453,31 @@ workspace-search and status lines they supersede.
 
 **Recommendation: RELEASE READY WITH DOCUMENTED LIMITATIONS.**
 
-Gates:
+Gates (the thirteen gates of the mission brief, in the brief's order):
 
-| Gate | Criterion | Status |
-|---|---|---|
-| G1 | Mission 013 claims independently re-verified | **PASS** (§B; 1 count corrected) |
-| G2 | 24 h continuous soak on the target machine | **NOT YET PASSED** — in progress, §C; cannot be claimed as complete |
-| G3 | Crash/recovery, no false completion | **PASS** (20/20, §D) |
-| G4 | Owner control / kill switch authoritative | **PASS** (§E) — with R10 documented in §L2 |
-| G5 | Local-first, no hidden egress or cloud fallback | **PASS** (§F) |
-| G6 | Real capability status established, nothing forced | **PASS** (§G) |
-| G7 | Clean install, backup/restore, uninstall, retention | **PASS** (§H) |
-| G8 | P3 items dispositioned with evidence | **PASS** (§I; 4 fixed, 1 deferred, 5 accepted) |
-| G9 | Performance baseline measured | **PASS** (§J) |
-| G10 | Regression + CI green, nothing weakened | **PASS** (§K) |
-| G11 | Release lock: exact candidate + evidence | **PASS** (§K) |
-| G12 | This report, with limitations stated as limitations | **PASS** |
-| G13 | Owner authorization to merge or publish | **NOT REQUESTED YET — waiting for the owner** |
+| Gate | Requirement | Status | Evidence |
+|---|---|---|---|
+| G1 | Mission 013 evidence audited | **PASS** | §B — 14 claims: 11 VERIFIED, 2 REPORTED, 1 count corrected |
+| G2 | Full regression suite passes | **PASS** | §K — 704 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +196/−0) |
+| G3 | Core lifecycle verified | **PASS** | §D, §E — 20/20 crash/lifecycle checks over real HTTP, 16/16 owner-control checks |
+| G4 | Kill switch survives restart | **PASS** | §E K5/K6, §D check 12–14 — pause persists across restart; only an owner action resumes it; the scheduler thread is now gated too (defect #3) |
+| G5 | No false completion in acceptance tests | **PASS** | §E T1 (3 cases), acceptance 7/7, objectives 28/28 with false-completion 0.0; a killed objective is `interrupted`/`failed`, never `completed` |
+| G6 | Security and permission boundaries verified | **PASS** | §E P1–P6, §F N1; security audit 29/29; 87 security tests; boundary note R11 recorded |
+| G7 | Local-first behaviour verified | **PASS** | §F — 17/17 offline checks, static + runtime network audit, no telemetry, no hidden cloud fallback |
+| G8 | Recovery and database integrity verified | **PASS** | §D — SIGKILL, corrupt DB, restore with quarantine, five restart cycles, migrations at startup, `quick_check`/FK clean |
+| G9 | Extended reliability testing completed **or limitation explicitly documented** | **LIMITATION DOCUMENTED — not passed as a 24 h test** | §C — run A measured 1.02 h of active operation before the host suspended the container for 14.68 h (recorded, not hidden); run B on the candidate is in progress; the environment cannot guarantee an uninterrupted 24 h window |
+| G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
+| G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R11 with repro, impact, security implication, disposition (4 fixed, 1 deferred, 6 accepted with documentation) |
+| G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
+| G13 | Release candidate commit identified and preserved | **PASS** | §K — `d36e4b2` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
+
+**Documentation ↔ package (G12), measured:** 42 CLI commands in the parser, 36 mentioned in
+`docs/CLI.md`, **0 documented commands missing from the package and 0 package commands missing from
+the docs**; 61 documented `/v1/…` endpoints, all present in `api.py`; 32 documented environment
+variables, all referenced by `Settings` except `JARVIS_VISION_MAX_BYTES`, which `docs/CONFIGURATION.md`
+explicitly labels *"not configurable in this build"* (the fixed caps are reported by
+`GET /v1/vision/backends`). The installed wheel was checked for all seven fixes by introspection,
+so the artifact matches the source.
 
 **What I did not do, and will not do without explicit authorization:** merge PR #3 or #2, publish
 to any registry, tag a release, change owner permissions or security mechanisms, delete user

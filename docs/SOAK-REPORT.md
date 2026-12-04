@@ -73,53 +73,64 @@ channels and (if configured) model provider.
 # Mission 014 — continuous soak (24 h target)
 
 This run is deliberately different from the `jarvis.soak` runs above: it is **not** a synthetic tick
-loop. A real service (`python3 -m jarvis up --port 8820 --interval 60`) is driven over HTTP by a
-separate workload process every 20 s with the sort of traffic an owner generates (conversation,
-recall, memory writes, memory search, objective creation and execution, workspace reads, schedule
-ticks, diagnostics, dashboard views, invalid requests, interrupted requests and short bursts). A
-third process samples `/proc` and the database every 30 s.
+loop. A real service (`python3 -m jarvis up`) is driven over HTTP by a separate workload process
+every 20 s with the sort of traffic an owner generates (conversation, recall, memory writes, memory
+search, objective creation and execution, workspace reads, schedule ticks, diagnostics, dashboard
+views, invalid requests, interrupted requests and short bursts). A third process samples `/proc` and
+the database every 30 s.
 
-* Service: `JARVIS_HOME=/tmp/m14/home`, `JARVIS_WORKSPACE=/tmp/m14/ws`, network disabled, no model.
-* Raw data: `/tmp/m14/metrics.jsonl` (sampler), `/tmp/m14/workload.jsonl` (driver), service log
-  `/tmp/m14/logs/service.log`, driver log `/tmp/m14/logs/workload.log`.
-* Machine: 2 vCPU, 4.1 GB RAM, 20.3 GB free disk, Linux 6.1.158+ container, Python 3.11.2. This is
-  the machine the work ran on, not an owner workstation.
+Machine: 2 vCPU, 4.1 GB RAM, 20.3 GB free disk, Linux 6.1.158+ container, Python 3.11.2, network
+disabled, no model. This is the machine the work ran on, not an owner workstation. The container is
+hosted on a platform that can suspend it — which it did during run A.
 
-**Build under test:** the service was started at `16:32:46Z`, *before* the seven Mission-014 fixes
-were written. It therefore runs `7129302`. The fixed build was validated separately (crash,
-autonomy, offline and performance harnesses plus the full suite); no soak number here is attributed
-to the fixed build.
+## Run A — pre-fix build (`7129302`), 2026-12-03T16:32:46Z
 
-## Checkpoints
+Service on port 8820, `JARVIS_HOME=/tmp/m14/home`, `JARVIS_WORKSPACE=/tmp/m14/ws`. Raw data:
+`/tmp/m14/metrics.jsonl`, `/tmp/m14/workload.jsonl`, `/tmp/m14/logs/service.log`.
 
-`h` is elapsed time; CPU is the average over the preceding hour (or since the previous checkpoint);
-`db` is the main database file size; `reqs/ok/fail` are the driver's own counters. The workload
-writes a memory about twice a minute, so the database is expected to grow; what matters is that the
-growth is linear in requests and that memory, threads and descriptors stay flat.
-
-| h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | ok | fail | tracebacks |
+| active h | wall time | RSS MB | peak MB | CPU % | threads | fds | db KB | requests | failures | tracebacks |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 0.00 | 31.3 | 31.3 | — | 3 | 7 | 612 | 0 | 0 | 0 | 0 |
-| 0.67 | 34.1 | 36.7 | 0.43 | 3 | 7 | 1344 | 125 | 125 | 0 | 4 |
-| 1.00 | 34.6 | 39.2 | 0.43 | 3 | 7 | 1648 | 188 | 188 | 0 | 6 |
+| 0.00 | 16:32:46 | 31.3 | 31.3 | — | 3 | 7 | 612 | 0 | 0 | 0 |
+| 0.67 | 17:12:46 | 34.1 | 36.7 | 0.43 | 3 | 7 | 1313 | 125 | 0 | 4 |
+| 1.00 | 17:33:46 | 34.6 | 39.2 | 0.43 | 3 | 7 | 1648 | 188 | 0 | 6 |
+| 1.02 | 08:13:46 (next day) | 34.8 | 39.2 | 0.43 | 3 | 7 | 1668 | 192 | 0 | 8 |
 
-The checkpoint table is extended as the run progresses (1 h, 4 h, 8 h, 12 h, and the end of the
-run). Anything not in the table has not happened yet.
+Request latency (189 successful requests): median 61.4 ms, P95 163.4 ms, P99 204.6 ms, max 228.2 ms.
 
-## What the run has shown so far
+**Incident (recorded, not hidden).** At `2026-12-03T17:33:16Z` the container was suspended by its
+host. All three processes froze. The next sample is dated `2026-12-04T08:13:46Z`: **14.68 h of wall
+clock** elapsed while the service's monotonic clock advanced **30 s**. On resume the service answered
+the next request normally (a recall cycle, 42.8 ms, `completed`), with no duplicate work, no error and
+no catch-up storm. Run A therefore measures **1.02 h of active operation**, not 24 h; it is not
+presented as a 24 h test, and its numbers belong to the pre-fix build.
 
-* The service was up in every one of the samples (121/121); no request failed; no automatic restart
-  occurred.
-* Resident memory moved from 31.3 MB to 34.6 MB in the first hour (+3.3 MB, peak 39.2 MB), and the
-  growth in the second half-hour (+0.4 MB) is smaller than in the first (+2.8 MB). An hour is not
-  enough to call that a plateau — the 4 h and 8 h checkpoints are what test for a slow leak.
-* Request latencies over the first hour (189 successful requests): median 61.4 ms, P95 163.4 ms,
-  P99 204.6 ms, max 228.2 ms — the same band as the dedicated performance run (REPORT-014 §J), on a
-  service that had been running for an hour.
-* Threads (3) and file descriptors (7) are constant, which is what an unbounded-handler or
-  connection leak would move first.
-* The only tracebacks in the service log are client disconnects from the driver's deliberately
-  interrupted requests (Mission 013 R6, fixed in the candidate build; see `docs/REPORT-014.md` §I).
-  They are logged with timestamps and none of them corresponds to a failed request.
-* Database growth is linear with traffic (≈1.5 MB per 100 requests), not with time — the sampler
-  records both size and request count so the two can be separated.
+The tracebacks in the log are all client disconnects from the driver's deliberately interrupted
+requests (Mission 013 R6). They are timestamped, none corresponds to a failed request, and the
+disconnect path is fixed in the candidate (REPORT-014 §I).
+
+## Run B — candidate build (`d36e4b2`), 2026-12-04T08:19Z
+
+Fresh home `/tmp/m14b/home`, workspace `/tmp/m14b/ws`, service on port 8821, same workload. The
+sampler records wall time, monotonic time, `gap_s`, `suspended` and `peak_gap_s`, so a future
+suspension shows up in the data instead of looking like quiet operation. Raw data:
+`/tmp/m14b/metrics.jsonl`, `/tmp/m14b/workload.jsonl`, `/tmp/m14b/logs/service.log`.
+
+| active h | RSS MB | peak MB | threads | fds | db KB | requests | failures | suspended? |
+|---|---|---|---|---|---|---|---|---|
+| 0.02 | 32.4 | 32.4 | 3 | 7 | 620 | 3 | 0 | no |
+
+Run B is **in progress**. Its table is extended at each checkpoint; anything not in the table has not
+happened yet.
+
+## What the runs have shown
+
+* No request failed in either run; no automatic restart occurred; the service was up in every sample
+  except while the host had the container suspended.
+* Resident memory is bounded: 31.3 → 34.8 MB over run A's 1.02 h (peak 39.2 MB), with the growth in
+  the second half-hour (+0.4 MB) smaller than in the first (+2.8 MB). Threads (3) and file
+  descriptors (7) never moved — the two things a handler or connection leak moves first.
+* Database growth is linear in requests (≈1.5 MB per 100 requests), not in time; the sampler records
+  both so the two can be separated. There is no automatic retention for episodic turns in this
+  release (documented in `docs/TROUBLESHOOTING.md`).
+* A suspended container resumes cleanly: scheduler, runtime and database were consistent afterwards.
+  That is a useful (if accidental) recovery observation, but it is **not** a 24 h soak.
