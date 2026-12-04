@@ -31,7 +31,7 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 5 Local-first | 17/17 live checks passed; static + runtime network audit clean | §F |
 | 6 Hardware / capabilities | exact status established; nothing installed | §G |
 | 7 Installation | clean offline install, upgrade, backup, restore, uninstall, data retention | §H |
-| 8 P3 disposition | R1–R6 re-tested, 5 new items found: 11 dispositioned, 4 fixed, 1 deferred, 6 accepted with documentation | §I |
+| 8 P3 disposition | R1–R6 re-tested, 6 new items found: 12 dispositioned — 4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation | §I |
 | 9 Performance baseline | 18 measurements, median/P95/max | §J |
 | 10 Regression + CI | 704 tests, 0 skipped, 0 failed; 12/12 evaluations; CI green | §K |
 | 11 Release lock | candidate commit and tree hashes recorded | §K |
@@ -287,7 +287,26 @@ plus JSON with a sha256; `jarvis restore <path> --yes` keeps a safety copy; eras
 | GPU | **UNAVAILABLE** — no `nvidia-smi`, CPU only | environment probe |
 | Desktop control / GUI adapter | **UNAVAILABLE** — no `DISPLAY`; the GUI adapter reports its reason | `jarvis computer run` refuse path |
 | Browser fetch | **VERIFIED** against a local test server (tests); external fetch UNAVAILABLE offline | `tests/test_computer.py` |
-| Persistent supervision | **NOT INSTALLED** (correct for this mission) — systemd is present on the host, no unit written; Windows/Termux paths documented only | `docs/INSTALLATION.md` |
+| Persistent supervision | **SHIPPED AS FILES, NOT INSTALLED**: `scripts/jarvis.service` (per-user systemd unit) and `scripts/termux-boot.sh` (Termux/runit). The unit parses under `systemd-analyze verify` (its only complaint is that `~/.local/bin/jarvis` is not installed, which is true); the boot script passes `bash -n`. No service was enabled or installed, per the mission's rule. See the supervision notes below | `scripts/`, `docs/INSTALLATION.md` |
+
+**Computer adapters, exactly (from `computer.plan()` on this machine):** `cli` available (argv-only
+launch of allow-listed programs, `shell=False`), `structured` available (workspace read/stat/list/
+find/search/summarize), `browser` available (allow-listed HTTP navigation with text extraction, no
+JavaScript), `os` available (environment awareness only); `native_api` unavailable (no connector),
+`gui` unavailable (GUI automation is not implemented), `vision` adapter unavailable inside computer
+plans. There is **no** DOM interaction, no visual interaction, no keyboard/mouse injection, no
+screenshot capture and no clipboard access on this machine — the capability is process launching,
+file reading and page reading, and the report does not describe it as general computer use.
+
+**Supervision notes.** The systemd unit is hardened (`UMask=0077`, `NoNewPrivileges=yes`,
+`PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, `ReadWritePaths=%h/.jarvis`,
+`Restart=on-failure`). Because `ProtectHome` is read-only and the default workspace is the process's
+working directory (`$HOME` under systemd), JARVIS can read the home tree but cannot create files in
+it — which matches the product, whose workspace tools are all read-risk and read-only; file creation
+through the `computer` tool would fail there with a permission error rather than silently. An owner
+who wants JARVIS to write files should set `JARVIS_WORKSPACE` to a directory and add it to
+`ReadWritePaths`. None of this was exercised on a real systemd instance: the unit was verified
+statically, not by starting it.
 
 35 tools are registered and reported by `jarvis capabilities`. Nothing was installed to make a
 capability appear; unavailable capabilities state their reason.
@@ -335,6 +354,7 @@ Each item was re-tested against this candidate; "reproduces" is evidence, not me
 | R8 (new) | A non-allow-listed program produced a session with `status: failed` | reproduced, then fixed (now `blocked`) | refusal read as malfunction; could inflate failure counts in reports | **FIXED BEFORE RELEASE** |
 | R9 (new) | "forget that …" asked "which one do you mean?" in the dashboard | reproduced, then fixed | extra round-trip on a core command | **FIXED BEFORE RELEASE** |
 | R10 (new) | **Approval proposals never expire**: a proposal backdated to 2025-01-01 still executed on approval | reproduced (backdated row → `succeeded`, memory deleted) | an old proposal stays live until denied; the owner is still required, arguments are revalidated, and the operation is single-use | **DEFER (documented limitation, §L2)** — expiry is a planned feature in `docs/MISSION-003.md` item 5, and adding it at rc would be a new approval mechanism |
+| R12 (new) | The `vision` entry inside a computer plan still says *"perception arrives in Mission 008"*, although perception shipped in that mission and `jarvis vision` works | reproduced (`computer.plan()` output) | a stale reason string shown to the user; the real status is reported correctly by `jarvis vision backends` | **ACCEPT WITH DOCUMENTATION** — a string change would alter the candidate for no functional gain; recorded in §G and here |
 | R11 (new) | The stored `args_digest` is not re-compared at approval time, so a proposal edited **directly in the database** (valid arguments, different target) executes the edited target | reproduced only with sqlite write access (memory #1 → #3); no product code path can do it (only erasure rewrites arguments, and it cancels instead) | requires the owner-only (0600) database file; an attacker there needs no approval at all | **ACCEPT WITH DOCUMENTATION** — recorded in §E and §L7 so "invalidated on parameter change" is not overstated |
 
 ---
@@ -467,7 +487,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | G8 | Recovery and database integrity verified | **PASS** | §D — SIGKILL, corrupt DB, restore with quarantine, five restart cycles, migrations at startup, `quick_check`/FK clean |
 | G9 | Extended reliability testing completed **or limitation explicitly documented** | **LIMITATION DOCUMENTED — not passed as a 24 h test** | §C — run A measured 1.02 h of active operation before the host suspended the container for 14.68 h (recorded, not hidden); run B on the candidate is in progress; the environment cannot guarantee an uninterrupted 24 h window |
 | G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
-| G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R11 with repro, impact, security implication, disposition (4 fixed, 1 deferred, 6 accepted with documentation) |
+| G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R12 with repro, impact, security implication, disposition (4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation) |
 | G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
 | G13 | Release candidate commit identified and preserved | **PASS** | §K — `d36e4b2` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
 
