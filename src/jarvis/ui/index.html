@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>JARVIS</title>
+<link rel="icon" href="/ui/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div id="login" class="login hidden" role="dialog" aria-modal="true" aria-labelledby="login-title">
+  <form id="login-form" class="login-card">
+    <div class="brand-mark" aria-hidden="true">J</div>
+    <h1 id="login-title">Connect to JARVIS</h1>
+    <p class="muted">Paste the local API token. It stays in this tab's session storage and is sent only
+      to this machine.</p>
+    <label for="token-input">API token</label>
+    <input id="token-input" name="token" type="password" autocomplete="off" spellcheck="false"
+           placeholder="jvs_… or the local token" required>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button class="primary" type="submit">Open JARVIS</button>
+    <p class="hint">Start the service with <code>jarvis up</code>: it prints a ready-to-open link.</p>
+  </form>
+</div>
+
+<div id="shell" class="shell hidden">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark small" aria-hidden="true">J</span>
+      <div>
+        <strong>JARVIS</strong>
+        <span class="version" id="version-label">local</span>
+      </div>
+    </div>
+
+    <nav aria-label="Sections">
+      <button class="nav" data-view="chat" aria-current="page">
+        <span class="nav-icon" aria-hidden="true">◍</span> Conversation
+      </button>
+      <button class="nav" data-view="objectives">
+        <span class="nav-icon" aria-hidden="true">◇</span> Objectives
+      </button>
+      <button class="nav" data-view="memory">
+        <span class="nav-icon" aria-hidden="true">◈</span> Memory
+      </button>
+      <button class="nav" data-view="activity">
+        <span class="nav-icon" aria-hidden="true">◎</span> Activity
+      </button>
+      <button class="nav" data-view="system">
+        <span class="nav-icon" aria-hidden="true">⌁</span> System
+      </button>
+      <button class="nav" data-view="settings">
+        <span class="nav-icon" aria-hidden="true">⚙</span> Settings
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="status-line">
+        <span id="health-dot" class="dot" aria-hidden="true"></span>
+        <span id="health-text">Checking…</span>
+      </div>
+      <button id="theme-toggle" class="ghost small" type="button">Light theme</button>
+      <button id="lock-button" class="ghost small" type="button">Forget token</button>
+    </div>
+  </aside>
+
+  <main id="main" class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="view-title">Conversation</h2>
+        <p id="view-subtitle" class="muted small">One agent, one memory, one permission layer.</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="runtime-chip" class="chip">runtime …</span>
+        <button id="refresh-button" class="ghost" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <!-- Conversation -->
+    <section class="view" data-view="chat" aria-labelledby="view-title">
+      <div class="chat-shell">
+        <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions">
+          <div class="empty" id="chat-empty">
+            <h3>Ask for something real</h3>
+            <p>JARVIS answers from its own state: memory, objectives, the workspace, research and
+              the tools it actually has. Try:</p>
+            <div class="suggestions">
+              <button class="suggestion" type="button">Where were we?</button>
+              <button class="suggestion" type="button">Add a task: review the deploy runbook</button>
+              <button class="suggestion" type="button">What can you do right now?</button>
+              <button class="suggestion" type="button">Remember that the deploy window is Friday 18:00</button>
+            </div>
+          </div>
+        </div>
+        <form id="chat-form" class="composer">
+          <label class="sr-only" for="chat-input">Message JARVIS</label>
+          <textarea id="chat-input" rows="1" placeholder="Message JARVIS — Enter to send, Shift+Enter for a new line"
+                    autocomplete="off"></textarea>
+          <button id="send-button" class="primary" type="submit">Send</button>
+        </form>
+        <p class="hint">Answers show their route and verification. Writes still need your approval —
+          nothing is auto-approved by this page.</p>
+      </div>
+    </section>
+
+    <!-- Objectives -->
+    <section class="view hidden" data-view="objectives">
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Filter objectives">
+          <button class="filter active" data-filter="all" type="button">All</button>
+          <button class="filter" data-filter="active" type="button">Active</button>
+          <button class="filter" data-filter="blocked" type="button">Needs you</button>
+          <button class="filter" data-filter="done" type="button">Finished</button>
+        </div>
+        <form id="objective-form" class="inline-form">
+          <label class="sr-only" for="objective-input">New objective</label>
+          <input id="objective-input" placeholder="New objective, e.g. draft the irrigation plan" required>
+          <button class="primary" type="submit">Create</button>
+        </form>
+      </div>
+      <div id="objectives-list" class="list"></div>
+    </section>
+
+    <!-- Memory -->
+    <section class="view hidden" data-view="memory">
+      <div class="toolbar">
+        <form id="memory-search-form" class="inline-form">
+          <label class="sr-only" for="memory-search">Search memory</label>
+          <input id="memory-search" placeholder="Search what JARVIS remembers">
+          <button class="primary" type="submit">Search</button>
+        </form>
+        <button id="memory-consolidate" class="ghost" type="button">Consolidate duplicates</button>
+      </div>
+      <div class="grid two">
+        <div class="card">
+          <h3>Memory health</h3>
+          <dl id="memory-stats" class="stats"></dl>
+        </div>
+        <div class="card">
+          <h3>How memory behaves</h3>
+          <p class="small muted" id="memory-privacy">Loading…</p>
+        </div>
+      </div>
+      <div id="memory-list" class="list"></div>
+    </section>
+
+    <!-- Activity -->
+    <section class="view hidden" data-view="activity">
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head">
+            <h3>Notifications</h3>
+            <button id="deliver-notifications" class="ghost small" type="button">Deliver queued</button>
+          </div>
+          <div id="notifications-list" class="list compact"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Observed events</h3>
+            <span class="chip subtle" id="event-count">0</span>
+          </div>
+          <div id="events-list" class="list compact"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Recent activity log</h3>
+        <div id="activity-list" class="list compact"></div>
+      </div>
+    </section>
+
+    <!-- System -->
+    <section class="view hidden" data-view="system">
+      <div id="health-panel" class="card"></div>
+      <div class="grid three" id="system-cards"></div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h3>Monitoring sources</h3><span class="chip subtle">opt-in</span></div>
+          <div id="monitors-list" class="list compact"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Runtime</h3>
+            <div class="row-actions">
+              <button id="runtime-tick" class="ghost small" type="button">Tick now</button>
+              <button id="runtime-toggle" class="ghost small" type="button">Pause</button>
+            </div>
+          </div>
+          <div id="runtime-panel" class="list compact"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Voice and models</h3>
+        <div id="voice-panel" class="list compact"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>Capability registry</h3>
+          <span class="chip subtle" id="registry-count">…</span>
+        </div>
+        <p class="small muted">Every subsystem and tool with its status on this machine. Unavailable
+          entries show the probe's own reason; nothing here is a design promise.</p>
+        <div id="registry-panel" class="list compact"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>Recent failures and recovery</h3>
+          <span class="chip subtle" id="failure-count">0</span>
+        </div>
+        <p class="small muted">Failed operations, interrupted work and what the last start recovered.
+          Empty means nothing failed — it is not a claim that nothing can fail.</p>
+        <div id="failures-list" class="list compact"></div>
+        <div id="recovery-panel" class="list compact"></div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="view hidden" data-view="settings">
+      <form id="attention-form" class="card form-grid">
+        <h3>Attention and notifications</h3>
+        <label>Quiet hours
+          <input id="quiet-hours" placeholder="22:30-07:00 or off">
+        </label>
+        <label>Interrupt for
+          <select id="interrupt-from">
+            <option value="critical">critical only</option>
+            <option value="high">high and above</option>
+            <option value="medium">medium and above</option>
+            <option value="low">everything</option>
+          </select>
+        </label>
+        <label>Hourly attention budget
+          <input id="hourly-budget" type="number" min="0" max="200">
+        </label>
+        <label class="check"><input id="voice-channel" type="checkbox"> Speak high-priority notifications</label>
+        <label class="check"><input id="dry-run" type="checkbox"> Dry run (decide, never deliver)</label>
+        <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
+      </form>
+
+      <div class="card">
+        <h3>Notification channels</h3>
+        <p class="small muted">Only installed channels are used. Delivery is at-least-once to the
+          local inbox; nothing claims exactly-once.</p>
+        <div id="channels-panel" class="list compact"></div>
+      </div>
+
+      <div class="card">
+        <h3>This installation</h3>
+        <dl id="install-stats" class="stats"></dl>
+        <div class="row-actions">
+          <button id="settings-shutdown" class="danger" type="button">Stop proactive runtime</button>
+          <button id="settings-lock" class="ghost" type="button">Forget token in this tab</button>
+        </div>
+        <p class="small muted">Stopping the runtime is a persisted kill switch; the API and UI stay
+          available. Restart it from the System tab.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="/ui/app.js"></script>
+</body>
+</html>
