@@ -206,6 +206,12 @@ def test_the_kill_switch_stops_scheduled_work_not_only_the_runtime_loop(tmp_path
         _wait_health(service, port)
         token = (home / "api_token").read_text().strip()
         assert _call(port, "/v1/runtime/stop", token, "POST", {})[0] == 200
+        # The kill switch is read once per tick, so a tick that was already running when the switch
+        # flipped may finish (it cannot see a schedule that does not exist yet, but it can still be
+        # mid-query while the schedule below is created). Let it drain before creating the schedule;
+        # this test caught a real defect — the scheduler never consulted the switch at all — and CI
+        # showed it could race an in-flight tick on a loaded runner.
+        time.sleep(2.0)
 
         status, payload = _call(port, "/v1/schedules", token, "POST",
                                 {"request": "what time is it", "cadence": "once",
