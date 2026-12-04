@@ -195,7 +195,8 @@ a suspension is closed out rather than hidden, and the next run starts fresh.
 
 | active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
 |---|---|---|---|---|---|---|---|---|---|
-| 0.03 | — | — | — | 3 | 7 | 624 | 4 | 0 | no |
+| 0.03 | 31.6 | 31.6 | — | 3 | 7 | 624 | 4 | 0 | no |
+| 0.23 | 34.8 | 34.9 | 0.40 | 3 | 7 | 864 | 43 | 0 | no |
 
 Run E is **in progress**; it is the run that carries the 24 h attempt, and its table is extended at
 each checkpoint.
