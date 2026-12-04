@@ -214,8 +214,12 @@ documentation is written.
 | active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
 |---|---|---|---|---|---|---|---|---|---|
 | 0.05 | 33.5 | 33.5 | — | 3 | 7 | 656 | 10 | 0 | no |
+| 0.25 | 34.5 | 35.6 | 0.36 | 3 | 7 | 792 | 46 | 0 | no |
+| 0.33 | 35.0 | 36.8 | 0.37 | 3 | 7 | 868 | 62 | 0 | no |
 
-Run F is **in progress** at the time of writing; the table is extended at each checkpoint.
+Run F is **in progress** at the time of writing; the table is extended at each checkpoint. At 0.33 h
+it had served 62 requests with zero failures, zero tracebacks, 3 threads and 7 descriptors — the same
+shape as every other run since the fixes.
 
 ### Raw evidence preserved
 
