@@ -171,17 +171,21 @@ use the configured base URL. This is the run whose numbers belong to the release
 | 0.03 | 32.5 | 33.0 | 3 | 7 | 636 | 6 | 0 | no |
 | 0.25 | 33.9 | 35.5 | 3 | 7 | 828 | 46 | 0 | no |
 | 0.44 | 34.1 | 36.1 | 3 | 7 | 892 | 83 | 0 | no |
+| 0.50 | 33.9 | 37.1 | 3 | 7 | 1100 | 93 | 0 | no |
+| 1.00 | 34.9 | 38.1 | 3 | 7 | 1708 | 188 | 0 | no |
 
-Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`). At 0.44 h it
-had served 83 requests with **zero failures**, including the interrupted-connection probe that failed
-on runs B and C — the probe now uses the configured base URL, which is the confirmation that the
-earlier refusals were its own bug.
+Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`). Its first
+hour: **192 requests, 192 successful, 0 failures, 0 tracebacks** (median 72.5 ms, p95 171.8 ms), RSS
+34.9 MB with a 38.1 MB peak, 3 threads and 7 descriptors flat, database 1708 KB. The
+interrupted-connection probe passed 3/3 — it now uses the configured base URL, which confirms that
+the earlier refusals in runs B and C were its own bug and not the server's.
 
 ### What can and cannot be claimed
 
 * **Claimed:** 1.02 h of continuous operation on the pre-fix build (192/192 requests, 8 client
   disconnect tracebacks, all later fixed), 1.03 h on `d36e4b2` and 0.56 h on `bdf2897` with every
-  ordinary request succeeding, plus a run on the final candidate that is in progress. In every run:
+  ordinary request succeeding, and **1.02 h on the final candidate with 192/192 requests, zero
+  failures and zero tracebacks**, continuing towards 24 h. In every run:
   flat thread and descriptor counts (3 and 7), bounded memory (31–36 MB, peak under 40 MB), and
   linear database growth (≈1.5 MB per 100 requests, documented in `docs/TROUBLESHOOTING.md`).
 * **Not claimed:** a completed 24 h continuous soak. The host suspended the container during run A

@@ -159,10 +159,21 @@ is the run whose numbers belong to the release candidate.
 | 0.03 | 32.5 | 33.0 | — | 3 | 7 | 636 | 6 | 0 | no |
 | 0.25 | 33.9 | 35.5 | 0.37 | 3 | 7 | 828 | 46 | 0 | no |
 | 0.44 | 34.1 | 36.1 | 0.38 | 3 | 7 | 892 | 83 | 0 | no |
+| 0.50 | 33.9 | 37.1 | 0.43 | 3 | 7 | 1100 | 93 | 0 | no |
+| 1.00 | 34.9 | 38.1 | 0.43 | 3 | 7 | 1708 | 188 | 0 | no |
 
-At 0.44 h: **83 requests, 0 failures** — including `interrupted 1/1 ok`, the probe that failed on
-runs B and C because of its own hardcoded port. Latency medians: chat 97.0 ms, state 24.9 ms,
-diagnostics 59.0 ms, dashboard 1.6 ms, memory 3.2 ms, schedules 3.0 ms.
+**One hour, 192 requests, zero failures, zero tracebacks** — the first run in this mission with a
+clean sheet across the board, including the interrupted probe (3/3 ok) that failed on runs B and C
+because of its own hardcoded port. RSS 34.9 MB (peak 38.1), flat at 3 threads and 7 descriptors,
+database 1708 KB — the same shape as run A's clean hour, but without a single failed request.
+
+Latency over all 192 requests: median 72.5 ms, p95 171.8 ms, p99 202.7 ms, max 215.3 ms. Per kind:
+chat 88/88 median 105.2 ms (p95 171.8), state 23/23 25.9 ms, diagnostics 19/19 63.7 ms,
+memory search 15/15 3.8 ms, objective 9/9 76.7 ms, schedules 9/9 3.0 ms, dashboard 9/9 1.5 ms,
+bursts 6/6 200.6 ms, invalid-input probes 3/3 1.5 ms.
+
+The run continues towards 24 h of *active* time. Every sample so far shows `suspended: false` and a
+regular 30 s gap, so nothing has been absorbed silently.
 
 Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
 during it, the gap is recorded rather than absorbed (see the run A incident).
