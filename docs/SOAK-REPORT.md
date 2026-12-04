@@ -157,6 +157,12 @@ is the run whose numbers belong to the release candidate.
 | active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
 |---|---|---|---|---|---|---|---|---|---|
 | 0.03 | 32.5 | 33.0 | — | 3 | 7 | 636 | 6 | 0 | no |
+| 0.25 | 33.9 | 35.5 | 0.37 | 3 | 7 | 828 | 46 | 0 | no |
+| 0.44 | 34.1 | 36.1 | 0.38 | 3 | 7 | 892 | 83 | 0 | no |
+
+At 0.44 h: **83 requests, 0 failures** — including `interrupted 1/1 ok`, the probe that failed on
+runs B and C because of its own hardcoded port. Latency medians: chat 97.0 ms, state 24.9 ms,
+diagnostics 59.0 ms, dashboard 1.6 ms, memory 3.2 ms, schedules 3.0 ms.
 
 Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
 during it, the gap is recorded rather than absorbed (see the run A incident).

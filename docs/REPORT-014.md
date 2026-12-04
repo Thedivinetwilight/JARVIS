@@ -169,8 +169,13 @@ use the configured base URL. This is the run whose numbers belong to the release
 | active h | RSS MB | peak MB | threads | fds | db KB | requests | failures | suspended? |
 |---|---|---|---|---|---|---|---|---|
 | 0.03 | 32.5 | 33.0 | 3 | 7 | 636 | 6 | 0 | no |
+| 0.25 | 33.9 | 35.5 | 3 | 7 | 828 | 46 | 0 | no |
+| 0.44 | 34.1 | 36.1 | 3 | 7 | 892 | 83 | 0 | no |
 
-Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`).
+Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`). At 0.44 h it
+had served 83 requests with **zero failures**, including the interrupted-connection probe that failed
+on runs B and C — the probe now uses the configured base URL, which is the confirmation that the
+earlier refusals were its own bug.
 
 ### What can and cannot be claimed
 
