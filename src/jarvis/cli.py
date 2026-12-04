@@ -295,19 +295,18 @@ def _run_service(app: Jarvis, settings: Settings, *, host: str, port: int, start
     import signal
     import socket
     import threading
-    from http.server import ThreadingHTTPServer
 
-    from .api import load_or_create_token, make_handler
+    from .api import JarvisHTTPServer, load_or_create_token, make_handler
     from .egress import GUARD
     from .redact import register_secret
     from .scheduler import start_background
 
     token, token_path = load_or_create_token(settings.home)
     register_secret(token)
-    server_class = ThreadingHTTPServer
+    server_class = JarvisHTTPServer
     if ":" in host:                       # IPv6 loopback literal (::1) needs an IPv6 socket
         server_class = type(
-            "ThreadingHTTPServerV6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
+            "JarvisHTTPServerV6", (JarvisHTTPServer,), {"address_family": socket.AF_INET6})
     server = server_class((host, port), make_handler(app, token=token))
     shown = f"[{host}]" if ":" in host else host
     base = f"http://{shown}:{port}"

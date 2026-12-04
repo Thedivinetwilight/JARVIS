@@ -249,3 +249,17 @@ def test_a_client_that_disconnects_mid_response_does_not_raise(app_factory):
     handler._send(200, {"ok": True})
     handler._send_bytes(200, b"{}", "application/json")
     assert handler.close_connection is True
+
+
+def test_the_server_backlog_is_sized_for_parallel_dashboard_fetches():
+    """Mission 014: a burst of six connections was refused by a healthy service.
+
+    The stdlib listen backlog is 5; the dashboard fetches several endpoints at once, so the kernel
+    refused the sixth connection ("Connection refused" in the soak workload, twice in 90 minutes,
+    both in the same second as a 5-request burst). The backlog is now 64 and the socket still binds
+    loopback only.
+    """
+    from jarvis.api import JarvisHTTPServer
+
+    assert JarvisHTTPServer.request_queue_size >= 32
+    assert JarvisHTTPServer.daemon_threads is True
