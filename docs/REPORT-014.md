@@ -37,7 +37,7 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 11 Release lock | candidate commit and tree hashes recorded | §K |
 | 12 This report | — | — |
 
-**Eight defects were reproduced, fixed and covered by a regression test**
+**Seven defects were reproduced, fixed and covered by a regression test**
 
 | # | Defect | Severity | Commit |
 |---|---|---|---|
@@ -48,20 +48,36 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 5 | `jarvis approve 9999` printed a Python traceback instead of an error message | P2 — robustness of an error path | `422ef95` |
 | 6 | A client that disconnected mid-response left BrokenPipe/ConnectionReset tracebacks in the service log (Mission 013 R6) | P3 — log noise, not state | `422ef95` |
 | 7 | "forget that … is a note" asked "which one do you mean?" in the dashboard (the resolver offered the memory *and* the request that created it) | P3 — extra round-trip on a core command | `d36e4b2` |
-| 8 | A healthy service refused a connection when ~6 arrived at once: the listen backlog was the stdlib default (5). The soak workload hit it twice in 90 minutes, both in the same second as a 5-request burst | P3 — a dashboard fetch or client call can fail transiently | `bdf2897` |
 
 Each fix has a test. Where a test can be run against the unfixed code it was: #3 fails on the
 unfixed scheduler (`runs == 1` while paused), #1 was verified by seeding a `running` session and
-seeing no code path recover it, #8's property test fails with `request_queue_size = 5` (the stdlib
-default) and passes with 64. #2, #4, #5, #6 and #7 were reproduced live before the fix and are
-covered by behavioural tests after it; #8's live burst test documents the contract but passes on
-both builds, which is stated rather than glossed over.
+seeing no code path recover it, #2, #4, #5, #6 and #7 were reproduced live before the fix
+and are covered by behavioural tests after it. Defect #8 was withdrawn — see below.
 
-**Commit-message note (recorded because the record matters):** commit `bdf2897` carries defect #8 and
-its two tests, but its message was lost to a shell heredoc error and reads only
-"Co-authored-by: …". The change itself is reviewed and correct (`git show --stat bdf2897`: api.py,
-cli.py and the two tests). History was **not** rewritten — the mission forbids force-pushing — so this
-report is the authoritative description of that commit.
+### One false alarm, recorded in full (defect #8, withdrawn)
+
+While running the soak I saw `Connection refused` from a *healthy* service: twice in run B and once
+in run C, always from the driver's deliberately-interrupted probe, twice in the same second as a
+5-request burst. I concluded the stdlib listen backlog (5) was too small, wrote `JarvisHTTPServer`
+with `request_queue_size = 64`, added two tests, and committed it as `bdf2897`.
+
+The conclusion was wrong. The probe hardcodes port **8820**; runs B and C listened on **8821**, so
+the probe was connecting to a port with nothing behind it. The "burst coincidence" was just both
+probes running on the same ten-minute cadence. Two direct checks settled it: a 12-socket burst
+against the real service succeeds with the *default* backlog (that test passed before and after the
+change), and once the harness used the configured port the refusals disappeared.
+
+Actions taken, in the spirit of not leaving an unjustified change in a release candidate:
+
+* `bdf2897` was **reverted** (`e231099`) — no history rewriting, the revert is visible.
+* The harness bug was fixed (`/tmp/m14/workload.py`, harness only, never shipped).
+* The 12-connection burst test was kept, because it is a useful behavioural check of the threaded
+  server; its docstring says it is not a fix and passes with the default backlog.
+* This section exists so the report does not quietly drop a defect that turned out not to exist.
+
+The lesson is the mission's own rule: a claim is only VERIFIED when the thing it depends on has been
+checked. The soak numbers from runs B and C carry one caveat each — their `interrupted` probe was
+pointed at the wrong port, so those rows measure the harness, not the product.
 
 ---
 

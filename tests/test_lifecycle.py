@@ -229,3 +229,36 @@ def test_the_kill_switch_stops_scheduled_work_not_only_the_runtime_loop(tmp_path
         assert current[schedule_id]["runs"] == 1, "resuming the runtime did not restart scheduling"
     finally:
         _stop(service)
+
+
+def test_twelve_simultaneous_connections_are_all_served(tmp_path):
+    """Mission 014: the service must serve a burst of parallel dashboard fetches.
+
+    Twelve sockets are opened at once against the real `jarvis up` process; every one must get an
+    HTTP response. This is a behavioural check of the stdlib threaded server, not a fix: it passes
+    with the default listen backlog, which is why the backlog change it was originally written for
+    was withdrawn (see docs/REPORT-014.md).
+    """
+    home = tmp_path / "home"
+    assert run_cli(home, "init").returncode == 0
+    port = _free_port()
+    process = subprocess.Popen([sys.executable, "-m", "jarvis", "up", "--port", str(port),
+                                "--interval", "3600"], env=_env(home), cwd=str(ROOT),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    socks = []
+    try:
+        _wait_health(process, port)
+        for _ in range(12):
+            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+            sock.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            socks.append(sock)
+        replies = [sock.recv(64) for sock in socks]
+        assert all(b"200" in reply for reply in replies), replies
+    finally:
+        for sock in socks:
+            sock.close()
+        process.send_signal(signal.SIGTERM)
+        try:
+            process.wait(20)
+        except subprocess.TimeoutExpired:
+            process.kill()
