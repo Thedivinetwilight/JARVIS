@@ -123,15 +123,14 @@ suspension shows up in the data instead of looking like quiet operation. Raw dat
 | 1.00 | 34.5 | 38.2 | 0.40 | 3 | 7 | 1704 | 188 | 3 | no |
 
 Run B's three failures are all the driver's deliberate *interrupted-connection* probe
-(`Connection refused`), not ordinary requests: the probe opens a raw socket during a 5-request burst
-and the kernel refused it because the listen backlog was the stdlib default of 5. That is **defect #8**
-in `docs/REPORT-014.md` — found by this run, fixed in the candidate (`bdf2897`,
-`request_queue_size = 64`). Every ordinary request in run B succeeded: chat 90/90, memory 17/17,
-memory search 16/16, objective 11/11, state 23/23, diagnostics 16/16, schedules 8/8, dashboard 3/3,
-bursts 6/6.
+(`Connection refused`) and they are a **harness bug**, not a product defect: that probe hardcoded
+port 8820 while the service listened on 8821, so it connected to nothing. I first read it as a listen
+backlog problem, changed the server, and then withdrew the change when the port bug surfaced —
+`docs/REPORT-014.md` §A records the whole episode, including the revert (`e231099`). Every ordinary
+request in run B succeeded: chat 90/90, memory 17/17, memory search 16/16, objective 11/11,
+state 23/23, diagnostics 16/16, schedules 8/8, dashboard 3/3, bursts 6/6.
 
-Run B was stopped after its 1 h checkpoint because the candidate changed underneath it (defect #8).
-Its data is kept, not merged into run C's.
+Run B was stopped after its 1 h checkpoint. Its data is kept, not merged into the later runs.
 
 ## Run C — locked candidate (`bdf2897`), 2026-12-04T09:23:26Z
 
@@ -141,10 +140,13 @@ same gap-aware sampler. Raw data: `/tmp/m14c/metrics.jsonl`, `/tmp/m14c/workload
 
 | active h | RSS MB | peak MB | CPU % | threads | fds | db KB | requests | failures | suspended? |
 |---|---|---|---|---|---|---|---|---|---|
-| 0.00 | — | — | — | — | — | — | 0 | 0 | — |
+| 0.00 | 31.4 | 31.4 | — | 3 | 7 | 612 | 0 | 0 | no |
+| 0.25 | 34.0 | 35.4 | 0.38 | 3 | 7 | 856 | 46 | 0 | no |
+| 0.48 | 34.1 | 36.0 | 0.40 | 3 | 7 | 1128 | 90 | 1 | no |
 
-Run C is **in progress** at the time of writing. Its table is extended at each checkpoint; anything
-not in the table has not happened yet.
+Run C's single failure is the same harness bug as run B (the probe pointed at port 8820); every
+other request succeeded. Run C was stopped when the backlog change it ran on was withdrawn — the
+candidate changed, so its numbers belong to `bdf2897`, not to the locked candidate.
 
 ## What the runs have shown
 

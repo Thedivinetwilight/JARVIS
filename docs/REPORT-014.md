@@ -3,7 +3,7 @@
 **Date:** 2026-12-03 (report in progress; the soak continues — see §C)
 **Branch:** `arena/0680961f-jarvis`
 **Version:** `1.0.0rc1` · **Schema:** 12 · **Python:** 3.11.2
-**Code candidate:** `bdf2897` (see §K "release lock")
+**Code candidate:** `0dd262f` (see §K "release lock")
 **Verdict:** **RELEASE READY WITH DOCUMENTED LIMITATIONS** — subject to §C (the 24 h soak was not
 finished when this report was written) and the limitations listed in §L.
 **Nothing was merged and nothing was published.** PR #3 remains open; owner authorization is
@@ -33,7 +33,7 @@ for defects that were reproduced, release reliability, and requirements that alr
 | 7 Installation | clean offline install, upgrade, backup, restore, uninstall, data retention | §H |
 | 8 P3 disposition | R1–R6 re-tested, 6 new items found: 12 dispositioned — 4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation | §I |
 | 9 Performance baseline | 18 measurements, median/P95/max | §J |
-| 10 Regression + CI | 706 tests, 0 skipped, 0 failed; 12/12 evaluations; CI green | §K |
+| 10 Regression + CI | 705 tests, 0 skipped, 0 failed; 12/12 evaluations; CI green | §K |
 | 11 Release lock | candidate commit and tree hashes recorded | §K |
 | 12 This report | — | — |
 
@@ -390,7 +390,7 @@ Each item was re-tested against this candidate; "reproduces" is evidence, not me
 Measured on the 2 vCPU / 4 GB container, candidate build, `/tmp/m14/perf-results.json`. Numbers
 are medians unless stated; "n" is the sample count. No unmeasured speed claims are made.
 
-Measured on the **final candidate** (`bdf2897`), `/tmp/m14/perf-results.json`. The same harness ran
+Measured on the **final candidate** (`0dd262f`), `/tmp/m14/perf-results.json`. The same harness ran
 earlier on `d36e4b2`; every value below is within run-to-run noise of that run (<5 %), so the fixes
 introduced no measurable regression and no optimisation was attempted.
 
@@ -421,12 +421,14 @@ evaluation itself measures 1.2 ms mean query time, recall@5 0.933).
 
 ## K. Regression, CI and release lock (Phases 10–11)
 
-**Full suite (candidate):** `python3 -m pytest -o addopts="" -q` → **706 passed, 0 skipped,
-0 failed in 187.33 s** (694 at `7129302`; +12 new regression tests). No test was removed, weakened or skipped;
+**Full suite (candidate):** `python3 -m pytest -o addopts="" -q` → **705 passed, 0 skipped,
+0 failed in 184.62 s** (694 at `7129302`; +11 new regression tests). No test was removed, weakened or skipped;
 `git diff 7129302..HEAD -- tests/` contains additions only.
 
-**Test files touched:** `test_objectives.py` (+2), `test_computer.py` (+2), `test_lifecycle.py`
-(+2), `test_references.py` (+1), `test_pipeline.py` (+2), `test_cli.py` (+1), `test_api.py` (+2).
+**Test files touched:** `test_objectives.py` (+2 tests), `test_computer.py` (+2), `test_lifecycle.py`
+(+2), `test_references.py` (+1), `test_pipeline.py` (+2), `test_cli.py` (+1), `test_api.py` (+1) — 11
+new tests, all of which fail or would fail on the unfixed behaviour except the burst test, which is
+documentation of existing behaviour (stated as such).
 
 **Evaluations (candidate):** 12/12 rc=0 — retrieval (recall@5 0.933, MRR@5 0.933), objectives,
 cognition 13/13, memory 13/13, research 17/17, computer 14/14, vision 13/13, voice 14/14,
@@ -435,12 +437,13 @@ monitor 18/18, integration 6/6, runtime-acceptance 9/9, acceptance 7/7.
 **Security suites:** `test_injection`, `test_auth`, `test_erasure`, `test_leases`, `test_egress`,
 `test_failure_injection` → 87 passed.
 
-**Re-run after the last code change (defect #8):** the full suite (706), all 12 evaluations, the
-security audit (29/29), the crash harness (20/20), the owner-control harness (16/16), the offline
-harness (17/17) and the performance baseline were all executed again on the final tree, so no result
-in this report belongs to an earlier build except where the text says so explicitly (run A, run B).
+**Re-run after the revert:** the full suite (**705**), all 12 evaluations, the security audit
+(29/29), the crash harness (20/20), the owner-control harness (16/16) and the offline harness
+(17/17) were executed again on the final tree, and the performance baseline was re-measured on it.
+No result in this report belongs to an earlier build except where the text says so explicitly
+(run A, run B and run C, each labelled with its build).
 
-**Comparison with Mission 013:** 694 → 706 tests, all green; 12/12 evaluations (unchanged);
+**Comparison with Mission 013:** 694 → 705 tests, all green; 12/12 evaluations (unchanged);
 security audit 29/29 (unchanged); three evaluations that touch the changed code (cognition,
 computer, acceptance) were re-run and stay at 100 %.
 
@@ -451,15 +454,16 @@ had run 47118273236 (push) and 47118281799 (PR), also green. The source tree of 
 identical to `422ef95` for every file under `src/` and `tests/` (verified with
 `git diff --stat 422ef95..HEAD -- src tests` → empty); the only later commit adds documentation.
 
-**Release lock:** the code candidate is **`bdf2897`**
-(`bdf2897fe0e8079111d3283f8ce5e5ee88e12f6b`; `src/` tree `28e715d…`, `tests/` tree `c59bc89…`;
-five commits on top of `7129302`). Every
+**Release lock:** the code candidate is **`0dd262f`**
+(`0dd262f2bde0b89628165d082976d7f0f37ef366`; `src/` tree `508b1c0…` — identical to `d36e4b2`'s
+source — `tests/` tree `6ff9882…`; six commits on top of `7129302`, the sixth being the revert of
+the withdrawn backlog change and the sixth commit's test). Every
 later commit on the branch is documentation only and is verified to leave the code untouched
-(`git diff --stat bdf2897..HEAD -- src tests` → empty). The evidence in this report was produced on
+(`git diff --stat 0dd262f..HEAD -- src tests` → empty). The evidence in this report was produced on
 that source tree. Any new commit that changes `src/` or `tests/` invalidates the evidence and
 requires the gates to be re-run. Mission 013 results are **not** attributed to this candidate.
 
-**Nothing was weakened:** in `7129302..bdf2897` the diff is `tests/` **+196 / −0** and `src/`
+**Nothing was weakened:** in `7129302..0dd262f` the diff is `tests/` **+229 / −0** and `src/`
 **+159 / −37**. The 37 removed lines are replaced statements, not deleted behaviour: two docstrings
 and one unused `import time as _time`, the body of `_send`/`_send_bytes` re-indented into a
 `try`, the remember-only condition replaced by a remember-or-forget condition, and the old
@@ -513,7 +517,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | Gate | Requirement | Status | Evidence |
 |---|---|---|---|
 | G1 | Mission 013 evidence audited | **PASS** | §B — 14 claims: 11 VERIFIED, 2 REPORTED, 1 count corrected |
-| G2 | Full regression suite passes | **PASS** | §K — 706 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +241/−0) |
+| G2 | Full regression suite passes | **PASS** | §K — 705 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +229/−0) |
 | G3 | Core lifecycle verified | **PASS** | §D, §E — 20/20 crash/lifecycle checks over real HTTP, 16/16 owner-control checks |
 | G4 | Kill switch survives restart | **PASS** | §E K5/K6, §D check 12–14 — pause persists across restart; only an owner action resumes it; the scheduler thread is now gated too (defect #3) |
 | G5 | No false completion in acceptance tests | **PASS** | §E T1 (3 cases), acceptance 7/7, objectives 28/28 with false-completion 0.0; a killed objective is `interrupted`/`failed`, never `completed` |
@@ -524,7 +528,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
 | G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R12 with repro, impact, security implication, disposition (4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation) |
 | G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
-| G13 | Release candidate commit identified and preserved | **PASS** | §K — `bdf2897` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
+| G13 | Release candidate commit identified and preserved | **PASS** | §K — `0dd262f` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
 
 **Documentation ↔ package (G12), measured:** 42 CLI commands in the parser, 36 mentioned in
 `docs/CLI.md`, **0 documented commands missing from the package and 0 package commands missing from
