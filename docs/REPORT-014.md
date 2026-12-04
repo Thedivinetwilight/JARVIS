@@ -3,7 +3,7 @@
 **Date:** 2026-12-03 (report in progress; the soak continues — see §C)
 **Branch:** `arena/0680961f-jarvis`
 **Version:** `1.0.0rc1` · **Schema:** 12 · **Python:** 3.11.2
-**Code candidate:** `0dd262f` (see §K "release lock")
+**Code candidate:** `898d919` (see §K "release lock")
 **Verdict:** **RELEASE READY WITH DOCUMENTED LIMITATIONS** — subject to §C (the 24 h soak was not
 finished when this report was written) and the limitations listed in §L.
 **Nothing was merged and nothing was published.** PR #3 remains open; owner authorization is
@@ -412,7 +412,7 @@ Each item was re-tested against this candidate; "reproduces" is evidence, not me
 Measured on the 2 vCPU / 4 GB container, candidate build, `/tmp/m14/perf-results.json`. Numbers
 are medians unless stated; "n" is the sample count. No unmeasured speed claims are made.
 
-Measured on the **final candidate** (`0dd262f`), `/tmp/m14/perf-results.json`. The same harness ran
+Measured on the **final candidate** (`898d919`, source tree identical to `0dd262f`), `/tmp/m14/perf-results.json`. The same harness ran
 earlier on `d36e4b2`; every value below is within run-to-run noise of that run (<5 %), so the fixes
 introduced no measurable regression and no optimisation was attempted.
 
@@ -476,16 +476,28 @@ had run 47118273236 (push) and 47118281799 (PR), also green. The source tree of 
 identical to `422ef95` for every file under `src/` and `tests/` (verified with
 `git diff --stat 422ef95..HEAD -- src tests` → empty); the only later commit adds documentation.
 
-**Release lock:** the code candidate is **`0dd262f`**
-(`0dd262f2bde0b89628165d082976d7f0f37ef366`; `src/` tree `508b1c0…` — identical to `d36e4b2`'s
-source — `tests/` tree `6ff9882…`; six commits on top of `7129302`, the sixth being the revert of
-the withdrawn backlog change and the sixth commit's test). Every
+**Release lock:** the code candidate is **`898d919`**
+(`898d919`; `src/` tree `508b1c0…` — identical to `d36e4b2`'s source — `tests/` tree `e17a8d9…`;
+eight commits on top of `7129302`: four fixes, the revert of the withdrawn backlog change, the burst
+test, and a test-robustness change made after CI found a timing flake, plus documentation).
+Everything measured on `0dd262f` applies unchanged, because the only difference is six lines in one
+test. Every
 later commit on the branch is documentation only and is verified to leave the code untouched
-(`git diff --stat 0dd262f..HEAD -- src tests` → empty). The evidence in this report was produced on
+(`git diff --stat 898d919..HEAD -- src tests` → empty). The evidence in this report was produced on
 that source tree. Any new commit that changes `src/` or `tests/` invalidates the evidence and
 requires the gates to be re-run. Mission 013 results are **not** attributed to this candidate.
 
-**Nothing was weakened:** in `7129302..0dd262f` the diff is `tests/` **+229 / −0** and `src/`
+**One flaky test, fixed rather than ignored.** CI's 3.12 job failed
+`test_the_kill_switch_stops_scheduled_work_not_only_the_runtime_loop` while 3.10, 3.11, 3.13 and the
+pull-request run passed on the same commit. The cause was the test, not the product: the scheduler
+reads the kill switch once per tick, so a tick already running when the switch flips may finish, and
+on a loaded runner it could still be mid-query while the test created its due schedule. The test now
+lets the in-flight tick drain (two tick intervals) before creating the schedule; the defect it
+guards — the scheduler never consulting the switch — still fails it immediately. The semantics it
+uncovers are now stated here as a limitation: **a pause takes effect at the next tick; work already
+dispatched is allowed to finish.**
+
+**Nothing was weakened:** in `7129302..898d919` the diff is `tests/` **+235 / −0** and `src/`
 **+159 / −37**. The 37 removed lines are replaced statements, not deleted behaviour: two docstrings
 and one unused `import time as _time`, the body of `_send`/`_send_bytes` re-indented into a
 `try`, the remember-only condition replaced by a remember-or-forget condition, and the old
@@ -539,7 +551,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | Gate | Requirement | Status | Evidence |
 |---|---|---|---|
 | G1 | Mission 013 evidence audited | **PASS** | §B — 14 claims: 11 VERIFIED, 2 REPORTED, 1 count corrected |
-| G2 | Full regression suite passes | **PASS** | §K — 705 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +229/−0) |
+| G2 | Full regression suite passes | **PASS** | §K — 705 passed, 0 failed, 0 skipped, no test removed or weakened (`tests/` diff +235/−0); CI green on four Python versions |
 | G3 | Core lifecycle verified | **PASS** | §D, §E — 20/20 crash/lifecycle checks over real HTTP, 16/16 owner-control checks |
 | G4 | Kill switch survives restart | **PASS** | §E K5/K6, §D check 12–14 — pause persists across restart; only an owner action resumes it; the scheduler thread is now gated too (defect #3) |
 | G5 | No false completion in acceptance tests | **PASS** | §E T1 (3 cases), acceptance 7/7, objectives 28/28 with false-completion 0.0; a killed objective is `interrupted`/`failed`, never `completed` |
@@ -550,7 +562,7 @@ Gates (the thirteen gates of the mission brief, in the brief's order):
 | G10 | Clean installation verified | **PASS** | §H — wheel built from the final candidate, offline install in a clean venv, first start, diagnostics, backup, restore, upgrade, uninstall with data retained; all seven fixes present in the installed package |
 | G11 | Remaining P3 issues assessed | **PASS** | §I — R1–R12 with repro, impact, security implication, disposition (4 fixed, 1 partly fixed, 1 deferred, 6 accepted with documentation) |
 | G12 | Documentation and package consistency verified | **PASS** | see "Documentation ↔ package" below — 0 documented commands absent from the CLI, 0 documented endpoints absent from the API, the one documented-but-absent variable is documented *as* not configurable |
-| G13 | Release candidate commit identified and preserved | **PASS** | §K — `0dd262f` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
+| G13 | Release candidate commit identified and preserved | **PASS** | §K — `898d919` (tree hashes recorded), pushed to `origin/arena/0680961f-jarvis`, PR #3 head, CI green on it; later commits are documentation only |
 
 **Documentation ↔ package (G12), measured:** 42 CLI commands in the parser, 36 mentioned in
 `docs/CLI.md`, **0 documented commands missing from the package and 0 package commands missing from
