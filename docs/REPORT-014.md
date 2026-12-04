@@ -555,6 +555,13 @@ workspace-search and status lines they supersede.
 
 **Recommendation: RELEASE READY WITH DOCUMENTED LIMITATIONS.**
 
+**Owner authorization (2026-12-04):** the founder reviewed this report and approved the merge of
+PR #3 with gate G9 documented as an environment limitation rather than a passed 24 h test; R10
+(approval proposals do not expire) is accepted as a documented limitation for this release, and the
+soak is to continue counting *active* hours after the merge, restarting as a new run if the host
+suspends the container again. Nothing in this report was changed to obtain that approval: the one
+defect that turned out not to exist was withdrawn and reverted before the request was made (§A).
+
 Gates (the thirteen gates of the mission brief, in the brief's order):
 
 | Gate | Requirement | Status | Evidence |

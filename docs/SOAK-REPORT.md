@@ -175,6 +175,11 @@ bursts 6/6 200.6 ms, invalid-input probes 3/3 1.5 ms.
 The run continues towards 24 h of *active* time. Every sample so far shows `suspended: false` and a
 regular 30 s gap, so nothing has been absorbed silently.
 
+After the owner's merge decision on 2026-12-04 this run keeps going, because the release decision
+did not depend on it and a 24 h figure is still worth having. If the container is suspended the gap
+is recorded, the run is closed with the active hours it actually achieved, and a new run is started
+(numbered E) rather than presenting a suspended run as continuous.
+
 Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
 during it, the gap is recorded rather than absorbed (see the run A incident).
 
