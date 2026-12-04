@@ -30,7 +30,7 @@ import os
 import re
 import secrets
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -160,20 +160,6 @@ _POST_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"/v1/clients/[A-Za-z0-9_]{1,80}/revoke", manifests.SCOPE_CLIENTS_REVOKE),
     (r"/v1/notifications/[A-Za-z0-9_-]{1,80}/ack", manifests.SCOPE_REMINDERS_WRITE),
 )
-
-
-class JarvisHTTPServer(ThreadingHTTPServer):
-    """Threaded HTTP server sized for the dashboard's parallel fetches.
-
-    The stdlib default listen backlog is 5. On a real machine a burst of six simultaneous
-    connections was refused by the kernel ("Connection refused") while the service was healthy
-    (Mission 014 soak, twice in 90 minutes, both in the same second as a 5-request burst). The
-    socket still binds loopback only: this changes how many connections the kernel queues, not who
-    is allowed to connect.
-    """
-
-    daemon_threads = True
-    request_queue_size = 64
 
 
 def required_scope(method: str, path: str) -> str | None:
