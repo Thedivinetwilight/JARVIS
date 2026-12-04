@@ -220,6 +220,11 @@ PowerShell snippets in `docs/WINDOWS-DEPLOYMENT.md` §7 for process memory, CPU 
 Both code changes are guarded (`resource is None`, `platform == "win32"`) so Linux behaviour is
 byte-identical: the suite grew from 705 to 716 tests and all pass, CI green.
 
+**The tests fail on the old code.** Checked rather than assumed: the six compatibility tests were
+copied into a clean worktree of the baseline `6579bf7` and run there — **6 failed**, every one of
+them — and they pass on the fixed tree. The installer tests are new-file tests and do not apply to
+the baseline.
+
 **Not fixed on purpose** (recorded, not touched): plain-`http` remote provider URL surfaces a
 traceback instead of a one-line error; `jarvis backup` leaves `-shm`/`-wal` sidecars; nested
 `enabled` in `runtime start` output; no automatic episodic retention. All are P3, all pre-date this
