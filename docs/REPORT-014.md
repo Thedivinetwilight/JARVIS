@@ -152,15 +152,36 @@ mistaken for quiet operation.
 |---|---|---|---|---|---|---|---|---|
 | 0.02 | 32.4 | 32.4 | 3 | 7 | 620 | 3 | 0 | no |
 
-Run B is **in progress** at the time of writing (see `docs/SOAK-REPORT.md` for its live table).
+Run B reached 1.03 h with zero failed ordinary requests before it was stopped, and it produced the
+false alarm described in §A: its three `Connection refused` rows were the workload's interrupted
+probe pointing at port 8820 while the service listened on 8821.
+
+**Run C — the withdrawn build (`bdf2897`), started 2026-12-04T09:23:26Z.** Same setup on port 8821;
+stopped at 0.56 h when the backlog change it was built on was withdrawn. 93 requests, 1 failure —
+again the probe's wrong port, on a server that *did* have the enlarged backlog
+(`ss` showed `LISTEN 0 64`), which is the clearest single proof that the backlog was never the
+problem.
+
+**Run D — the final candidate (`0dd262f`), started 2026-12-04T09:57:22Z.** Fresh home
+(`/tmp/m14d/home`), workspace and port (8822), same sampler and workload, interrupted probe fixed to
+use the configured base URL. This is the run whose numbers belong to the release candidate.
+
+| active h | RSS MB | peak MB | threads | fds | db KB | requests | failures | suspended? |
+|---|---|---|---|---|---|---|---|---|
+| 0.03 | 32.5 | 33.0 | 3 | 7 | 636 | 6 | 0 | no |
+
+Run D is **in progress** at the time of writing (live table in `docs/SOAK-REPORT.md`).
 
 ### What can and cannot be claimed
 
-* **Claimed:** 1.02 h of continuous operation on the pre-fix build and N h on the candidate, both
-  with zero failed requests, flat thread and descriptor counts, bounded memory, and linear
-  database growth (≈1.5 MB per 100 requests, documented in `docs/TROUBLESHOOTING.md`).
-* **Not claimed:** a completed 24 h continuous soak. The host suspended the container during run A;
-  run B is still running. Gate **G9** is therefore "limitation explicitly documented", not "passed".
+* **Claimed:** 1.02 h of continuous operation on the pre-fix build (192/192 requests, 8 client
+  disconnect tracebacks, all later fixed), 1.03 h on `d36e4b2` and 0.56 h on `bdf2897` with every
+  ordinary request succeeding, plus a run on the final candidate that is in progress. In every run:
+  flat thread and descriptor counts (3 and 7), bounded memory (31–36 MB, peak under 40 MB), and
+  linear database growth (≈1.5 MB per 100 requests, documented in `docs/TROUBLESHOOTING.md`).
+* **Not claimed:** a completed 24 h continuous soak. The host suspended the container during run A
+  (14.68 h frozen), which is why the later runs are measured in *active* hours with gaps made
+  explicit. Gate **G9** is therefore "limitation explicitly documented", not "passed".
 * **Not hidden:** the suspension, the build each run exercised, and the tracebacks (all of them
   client disconnects from the driver's deliberately interrupted requests — defect #6, fixed in the
   candidate).
@@ -343,13 +364,14 @@ capability appear; unavailable capabilities state their reason.
 
 | Step | Result |
 |---|---|
-| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl` built three times, each superseded by the next: 435 205 B (16:46Z, 3 Dec — before defects #5 and #7), 435 711 B (08:20Z, 4 Dec — before defect #8), and **435 969 B at 09:01Z, 4 Dec from the final tree**; no network at any point |
+| Build wheel offline | `jarvis_assistant-1.0.0rc1-py3-none-any.whl` built four times, each superseded by the next: 435 205 B (16:46Z, 3 Dec — before defects #5 and #7), **435 711 B (09:59Z, 4 Dec — from the final tree)**, plus two withdrawn builds in between (435 711 B at 08:20Z and 435 969 B at 09:01Z, the latter containing the reverted backlog change). The final build is byte-identical in size to the 08:20Z one because the revert restored the source tree exactly; no network at any point |
 | Clean venv + `pip install --no-index --find-links …` | success; imports from site-packages only (no repo on `sys.path`) |
 | `jarvis --version` | `jarvis 1.0.0rc1` |
 | `jarvis init` / `status` | initialised, schema 12, network off, provider off |
 | First start (`up`) + `/health` | `{"ok": true, "version": "1.0.0rc1", "mode": "local"}` |
 | `jarvis doctor` | `quick_check ok`, FK 0, schema 12, FTS5 available |
 | `/v1/diagnostics` | health `ok`, two informational issues (voice unavailable, no provider) |
+| Withdrawn change absent from the artifact | `importlib`/`inspect` on the installed package: `request_queue_size` **not present**, `cli` uses the stdlib `ThreadingHTTPServer` — the revert is in the wheel, not just in the repo |
 | `jarvis backup` | sqlite + JSON snapshot with sha256, integrity ok |
 | `jarvis restore <snapshot> --yes` | integrity ok, schema 12 |
 | Upgrade (force-reinstall same wheel) | `jarvis 1.0.0rc1` |

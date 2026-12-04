@@ -148,6 +148,19 @@ Run C's single failure is the same harness bug as run B (the probe pointed at po
 other request succeeded. Run C was stopped when the backlog change it ran on was withdrawn — the
 candidate changed, so its numbers belong to `bdf2897`, not to the locked candidate.
 
+### Run D — final candidate `0dd262f`, fixed workload (started 2026-12-04T09:57:22Z)
+
+Fresh home (`/tmp/m14d/home`), fresh workspace, port 8822, same sampler and workload as run B/C with
+the interrupted-connection probe now using the configured base URL instead of a hardcoded port. This
+is the run whose numbers belong to the release candidate.
+
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.03 | 32.5 | 33.0 | — | 3 | 7 | 636 | 6 | 0 | no |
+
+Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
+during it, the gap is recorded rather than absorbed (see the run A incident).
+
 ## What the runs have shown
 
 * No request failed in either run; no automatic restart occurred; the service was up in every sample
