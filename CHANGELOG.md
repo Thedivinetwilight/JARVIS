@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.0rc1 — merged 2026-12-04
+
+Missions 013 (integration and release readiness), 014 (production readiness) and 015 (operational
+handover). Merged into `main` as `6579bf7` (PR #3); **not published** — no package upload, no GitHub
+release, no tag. Release lock for executable code: `898d919`.
+
+### Fixed in this cycle
+- **Mission 013: thirteen defects** (2 × P1, 10 × P2, 1 × P3), each with a regression test — including
+  `jarvis up` re-arming a paused runtime and `jarvis restore` crashing on the corrupt database it
+  exists to repair (`docs/REPORT-013.md`).
+- **Mission 014: seven defects** (2 × P1, 4 × P2, 1 × P3) — including client disconnects leaving
+  tracebacks, reference candidates built from common words, refusals reported as failures, ambiguous
+  `"forget that …"`, the plan path completing without a planner, and unit/boot-script hardening
+  (`docs/REPORT-014.md` §A).
+- **One CI-timing flake** in the kill-switch test, fixed on the test side after CI caught it on 3.12.
+- **One defect withdrawn** rather than shipped: a listen-backlog change was reverted in `e231099` when
+  the soak harness was found to be probing the wrong port; the episode is recorded in
+  `docs/REPORT-014.md` §A.
+- One defect was **withdrawn** (a listen-backlog change) when the soak harness turned out to be
+  probing the wrong port; the change was reverted in `e231099` and the episode is recorded in
+  `docs/REPORT-014.md` §A.
+
+### Added
+- `docs/OPERATIONS-RUNBOOK.md` — the owner's operating manual (install, configuration, lifecycle,
+  approvals, kill switch, security, backup/restore, maintenance, troubleshooting, owner checklist).
+- `docs/REPORT-015.md` — operational handover record; `docs/evidence/soak/` — raw soak evidence.
+
+### Changed
+- 694 → **705 tests**; evaluations, security audit (29/29), crash (20/20), owner-control (16/16) and
+  offline (17/17) suites re-run on the locked candidate; CI green on Python 3.10–3.13 plus packaging.
+- Documentation reconciled with the merged state (status, Mission 014 report, soak report, release
+  notes) with no change to executable code, tests, schema, permissions or dependencies.
+
+### Known limitations at this release
+- No continuous 24 h soak (every long run ended by a host suspension; gate G9 documented).
+- R10: approval proposals do not expire (manual review procedure required).
+- No model provider configured by default; deterministic mode is the shipped behaviour.
+- Voice, OCR, vision model, GPU, display and desktop notifications unavailable on the validation
+  machine; systemd/Termux/Windows autostart unverified.
+- The distribution name `jarvis-assistant` is taken on PyPI; publication needs an owner decision.
+
 ## 1.0.0rc1 — 2026-12-03 (release candidate)
 
 Missions 011 (unified integration) and 012 (hardening, product experience, release).

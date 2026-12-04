@@ -164,7 +164,7 @@ plus `JARVIS_GEMINI_API_KEY` for Gemini. See [docs/CONFIGURATION.md](docs/CONFIG
 
 ## Development
 ```bash
-python -m pytest                     # 686 tests (acceptance tests in tests/acceptance)
+python -m pytest                     # 705 tests (acceptance tests in tests/acceptance)
 python -m jarvis eval retrieval      # EXP-001 on the pinned evaluation set
 python -m jarvis eval objectives     # 28-scenario objective suite
 python -m jarvis eval cognition      # 13-scenario cognition suite
@@ -181,6 +181,12 @@ python -m compileall -q src
 ```
 
 ## Documentation
+
+- **Operating JARVIS** — installation, configuration, start/stop, approvals, kill switch,
+  backup/restore and troubleshooting: [docs/OPERATIONS-RUNBOOK.md](docs/OPERATIONS-RUNBOOK.md).
+- **Handover record** — repository, merge, CI, soak and limitation verification:
+  [docs/REPORT-015.md](docs/REPORT-015.md).
+
 [STATUS](docs/STATUS.md) · [AUDIT](docs/AUDIT.md) · [COGNITIVE ARCHITECTURE](docs/COGNITIVE_ARCHITECTURE.md) ·
 [ARCHITECTURE](docs/ARCHITECTURE.md) · [DECISIONS](docs/DECISIONS.md) · [ACCEPTANCE](docs/ACCEPTANCE.md) ·
 [EXP-001](docs/experiments/EXP-001-retrieval.md) · [RESEARCH](docs/RESEARCH.md) ·

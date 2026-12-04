@@ -197,12 +197,52 @@ a suspension is closed out rather than hidden, and the next run starts fresh.
 |---|---|---|---|---|---|---|---|---|---|
 | 0.03 | 31.6 | 31.6 | — | 3 | 7 | 624 | 4 | 0 | no |
 | 0.23 | 34.8 | 34.9 | 0.40 | 3 | 7 | 864 | 43 | 0 | no |
+| 0.25 (end) | 34.4 | 36.3 | 0.43 | 3 | 7 | 884 | 48 | 0 | **yes — 1 159.5 s** |
 
-Run E is **in progress**; it is the run that carries the 24 h attempt, and its table is extended at
-each checkpoint.
+**Run E closed at 0.25 h active / 0.56 h wall: 48 requests, 48 successful, 0 failures, 0
+tracebacks**, median 70.9 ms, p95 166.5 ms. At 12:01:15Z the host suspended the container for
+1 159.5 s (19.3 min) — the second suspension in under an hour of wall time. Per the owner's policy the
+run was closed at the active time it achieved, its raw logs preserved, and a new run started rather
+than pretending the gap had not happened.
 
-Run D is **in progress**; the table is extended at each checkpoint. If the container is suspended
-during it, the gap is recorded rather than absorbed (see the run A incident).
+### Run F — the merged release, started 2026-12-04T12:02:47Z
+
+Fresh home (`/tmp/m14f/home`), workspace and port (8824), same sampler and workload, on the merged
+tree (`src` `508b1c0…`). It carries the 24 h attempt for this mission and runs while the handover
+documentation is written.
+
+| active h | RSS MB | peak MB | CPU % | threads | fds | db KB | reqs | fail | suspended |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.05 | 33.5 | 33.5 | — | 3 | 7 | 656 | 10 | 0 | no |
+
+Run F is **in progress** at the time of writing; the table is extended at each checkpoint.
+
+### Raw evidence preserved
+
+Mission 015 copied the actual sampler, workload and service logs for runs D and E into the repository
+so the figures above can be recomputed rather than believed:
+
+```
+docs/evidence/soak/run-d/{metrics.jsonl.gz, workload.jsonl.gz, service.log.gz}
+docs/evidence/soak/run-e/{metrics.jsonl.gz, workload.jsonl.gz, service.log.gz}
+docs/evidence/soak/README.md      # provenance, sizes and sha256 of each file
+```
+
+### Cumulative verified active time (not a substitute for continuity)
+
+| Run | Active h | Requests | Failures | Tracebacks |
+|---|---|---|---|---|
+| A (pre-fix `7129302`) | 1.02 | 192 | 0 | 8 (client disconnects, later fixed) |
+| B (`d36e4b2`) | 1.03 | 188 ordinary | 0 (3 probe failures were a harness bug) | 0 |
+| C (`bdf2897`, withdrawn) | 0.56 | 93 | 0 (1 probe failure, same harness bug) | 0 |
+| D (`898d919`, release lock) | 1.18 | 223 | 0 | 0 |
+| E (merged tree) | 0.25 | 48 | 0 | 0 |
+| **Total** | **4.04 h** | **744** | **0 ordinary** | **0 after the fixes** |
+
+Four hours of verified, non-continuous active operation across five builds is useful evidence about
+memory, descriptors, latency and recovery. It is **not** a 24 h soak, the mission never claims one,
+and the owner should treat "JARVIS has not been observed running continuously for a day" as an open
+fact rather than a passed gate.
 
 ## What the runs have shown
 

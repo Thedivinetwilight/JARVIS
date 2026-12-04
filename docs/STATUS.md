@@ -1,27 +1,72 @@
-# Development status (authoritative) — updated 2026-12-03
+# Development status (authoritative) — updated 2026-12-04
 
-Version `1.0.0rc1` (release candidate) · kernel generation `genesis-0.1` · **schema version 12**
-(unchanged by Missions 011–013) · branch `arena/0680961f-jarvis`. Local test result:
-**694 passed** (Python 3.11.2, `python3 -m pytest -q`, 185 s; also green with
-`-W error::ResourceWarning`, 180 s). Evaluations: `eval integration` **6/6 (5 real, 1 simulated
-voice)**, `eval runtime-acceptance` **9/9 (A–I)**, `eval monitor` **18/18**, `eval voice` **14/14**
-(3 real, 11 labelled simulated), plus `eval objectives` **28 scenarios** (verified-completion rate
-100 %, false completions 0, permission bypasses 0 — scenarios that correctly stop for approval are
-not counted as completed), `eval cognition` **13/13**, `eval memory` **13/13**, `eval research`
-**17/17**, `eval computer` **14/14**, `eval vision` **13/13**, `eval acceptance` **7/7 (A–G)**.
+Version `1.0.0rc1` (release candidate, **merged**) · kernel generation `genesis-0.1` · **schema
+version 12** · default branch `main` at **`6579bf7`** (merge of PR #3) · release lock
+**`898d919`** (`src/` tree `508b1c0…`, `tests/` tree `e17a8d9…`, byte-identical at lock, at `main`
+and at the working branch tip) · working branch `arena/0680961f-jarvis`.
 
-**Release status: release candidate, not 1.0.0.** PR #3 is open and unmerged by instruction; the
-branch is pushed to `origin`. **CI verified green on commit `5843d2e`**: push run
-[47115374885](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47115374885) and pull-request
-run [47115397806](https://github.com/Thedivinetwilight/JARVIS/actions/runs/47115397806) — five jobs
-each (`package`, `test (3.10)`, `test (3.11)`, `test (3.12)`, `test (3.13)`), all `success`. An
-intermediate commit of Mission 013 was red on **3.13 only** (SQLite connections left to the garbage
-collector); it was fixed, not bypassed. No package-index or GitHub release was published.
+**Local test result: 705 passed, 0 failed, 0 skipped** (Python 3.11.2, `python3 -m pytest -q`,
+193 s on the merged tree). **CI green on `6579bf7`** (`tests` workflow, five jobs: `package`,
+`test (3.10)`, `test (3.11)`, `test (3.12)`, `test (3.13)`). Evaluations from the release-lock run:
+`integration` 6/6, `runtime-acceptance` 9/9, `monitor` 18/18, `voice` 14/14 (11 labelled simulated),
+`objectives` 28 scenarios (100 % verified completion, 0 false completions, 0 permission bypasses),
+`cognition` 13/13, `memory` 13/13, `research` 17/17, `computer` 14/14, `vision` 13/13,
+`acceptance` 7/7, `security` audit 29/29, crash 20/20, owner-control 16/16, offline 17/17.
 
-**Repository history note (honest):** after a sandbox reset the branch was at `64739fe` with the
-Missions 004–008 work present as uncommitted files. It was committed as `2ffafd6`
-("Checkpoint: Missions 004-008 restored after environment reset"). The earlier reported commit
-hashes for Missions 004–008 are not present on this branch and are not claimed.
+**Release status: release candidate, merged into `main`, NOT published.** No package index upload, no
+GitHub release, no version tag. PR #3 merged 2026-12-04T11:28:06Z; PR #2 merged two seconds later.
+The distribution name `jarvis-assistant` is already used by an unrelated project on PyPI, so
+publication needs an owner decision (`docs/REPORT-015.md` §H.1).
+
+**Soak:** no continuous 24 h run. Verified active time: run A 1.02 h (pre-fix), run B 1.03 h, run C
+0.56 h, run D **1.18 h with 223/223 requests, 0 failures, 0 tracebacks**, run E 0.25 h / 48-48, run F
+running. Every long run was ended by a host suspension, recorded rather than hidden
+(`docs/SOAK-REPORT.md`, raw evidence in `docs/evidence/soak/`).
+
+**Operating instructions:** `docs/OPERATIONS-RUNBOOK.md`. **Handover record:**
+`docs/REPORT-015.md`.
+
+## Mission 015 — final operational handover (2026-12-04, schema 12)
+
+Documentation and verification only: no source, test, dependency, schema, permission or automation
+change (`git diff --stat 898d919..HEAD -- src tests` empty). Verdict **OPERATIONAL HANDOVER COMPLETE
+WITH OWNER ACTIONS REQUIRED**.
+
+- **Repository verified**: `main` = `6579bf7`, a real merge (parents `210379a` + `988cac2`); release
+  lock `898d919` is an ancestor; `src/` and `tests/` trees identical at lock, `main` and branch tip;
+  PR #3 merged, CI green on `6579bf7`; no tags, no releases, no publication (PyPI 404);
+  `main` had **no branch protection**.
+- **Documentation reconciled**: this file, `REPORT-014`, `SOAK-REPORT`, `README`, `CHANGELOG` and the
+  release notes now agree on version, schema, branch, commit, test count, CI, merge and publication
+  status. `REPORT-013` untouched.
+- **Installation verified here** (not on the owner's machine): `scripts/install.sh` → isolated venv,
+  launcher, `700/600` permissions, schema 12, diagnostics ok, dashboard assets in the wheel, uninstall
+  keeps data, reinstall finds earlier memories, offline install of a 435 711-byte wheel from the
+  locked tree.
+- **Local model**: none available on this machine; the OpenAI-compatible contract was verified with a
+  MOCKED server (valid 123 ms, malformed → `malformed_response`, empty → `refused`, down →
+  `unavailable` + deterministic answer) and the no-cloud-fallback rules were verified for real
+  (plain-http remote refused; https remote with networking off → no provider, no call).
+- **Operations executed**: graceful start/stop and stop-verification, token rotation (old 401 / new
+  200), device pairing and revocation, kill switch (pause, verify, resume), backup + restore with
+  safety copy, corrupt-DB path, `VACUUM` maintenance without the `sqlite3` CLI, monitoring and
+  notification inventory.
+- **Not verified, and labelled so**: the owner's machine, systemd/Termux/Windows autostart (no user
+  bus / no device), a real local model, voice/OCR/vision/GPU/display, and a continuous 24 h soak.
+
+## Mission 014 — production readiness (2026-12-03 → 2026-12-04, schema 12)
+
+Verification and seven fixes (2 × P1, 4 × P2, 1 × P3), each with a regression test; 694 → 705 tests.
+Verdict **RELEASE READY WITH DOCUMENTED LIMITATIONS**; the owner authorized the merge with gate G9
+documented. Full record: [docs/REPORT-014.md](REPORT-014.md).
+
+- **Fixed**: the multi-step *plan* path completed without a planner, refusals reported as failures,
+  detached reference candidates from common words, `forget that …` disambiguation, systemd unit and
+  Termux boot script hardening, and one withdrawn defect (a listen-backlog change reverted when the
+  soak harness was found to be connecting to the wrong port — recorded in §A rather than deleted).
+- **Verified**: 705 tests, 12/12 eval suites, security 29/29, crash 20/20, owner-control 16/16,
+  offline 17/17, performance re-measured, wheel installed offline, CI green on four Python versions.
+- **Not achieved**: a continuous 24 h soak (§C, gate G9 documented as a limitation).
 
 ## Mission 013 — integration, verification and release readiness (2026-12-03, schema 12)
 

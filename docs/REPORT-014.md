@@ -1,13 +1,18 @@
 # Mission 014 — Production Readiness, Extended Validation & Release Lock
 
-**Date:** 2026-12-03 (report in progress; the soak continues — see §C)
-**Branch:** `arena/0680961f-jarvis`
+**Date:** 2026-12-03, written before the merge; **post-merge status added 2026-12-04** (see §N)
+**Branch:** `arena/0680961f-jarvis` (merged into `main` as `6579bf7`)
 **Version:** `1.0.0rc1` · **Schema:** 12 · **Python:** 3.11.2
 **Code candidate:** `898d919` (see §K "release lock")
-**Verdict:** **RELEASE READY WITH DOCUMENTED LIMITATIONS** — subject to §C (the 24 h soak was not
-finished when this report was written) and the limitations listed in §L.
-**Nothing was merged and nothing was published.** PR #3 remains open; owner authorization is
-still required (§M).
+**Verdict (at the time of writing):** **RELEASE READY WITH DOCUMENTED LIMITATIONS** — subject to §C
+(the 24 h soak was not finished) and the limitations in §L.
+
+> **Current status (2026-12-04, after this report was first written).** The owner reviewed it and
+> authorized the merge; **PR #3 was merged** into `main` at 2026-12-04T11:28:06Z as merge commit
+> **`6579bf7`**, with CI green on that commit, and **nothing was published** (no tag, no release, no
+> package upload). The soak continues after the merge and has not produced a continuous 24 h run.
+> Everything below is the historical record as written before the merge; §N is the reconciliation.
+> The sentence "nothing was merged" in this header described the state on 3 December, not now.
 
 Evidence labels used throughout: **VERIFIED** (I ran it and saw the result), **REPORTED** (taken
 from an earlier mission's document, not re-run), **UNAVAILABLE** (the machine or the build cannot
@@ -98,7 +103,7 @@ pointed at the wrong port, so those rows measure the harness, not the product.
 | Upgrade / backup / restore | **VERIFIED** | §H |
 | 13 fixed defects | **REPORTED** | the 8 Mission-013 regression tests are present and pass; the defects themselves were not re-reproduced |
 | CI on Python 3.10–3.13 | **VERIFIED** for `7129302` | push run 47118273236 and PR run 47118281799 both `success`; re-run for the new candidate, §K |
-| PR #3 open, mergeable, unmerged | **VERIFIED** | `gh pr view 3` → `OPEN`, `MERGEABLE`, unmerged, not draft |
+| PR #3 open, mergeable, unmerged *(as of 2026-12-03; merged 2026-12-04 — §N)* | **VERIFIED then**, superseded | `gh pr view 3` → `OPEN`, `MERGEABLE` on 3 Dec; `MERGED` at 11:28:06Z on 4 Dec |
 
 Nothing in Mission 013's report was found to be inflated. One number (dashboard "controls") counted
 something different from what I counted: the six views are all there; 46 was Mission 013's count of
@@ -186,9 +191,14 @@ presented as continuous. On resume the workload lost **no** request: no retry st
 worker, no duplicated work.
 
 **Run E — the merged release, started 2026-12-04T11:28:22Z.** Fresh home, workspace and port, on the
-merged tree (`src/` unchanged), and it is the run that carries the 24 h attempt under the owner's
-policy: count active hours, close out a suspension rather than hide it, start fresh afterwards. Its
-table is in `docs/SOAK-REPORT.md`.
+merged tree (`src/` unchanged). **Closed at 0.25 h active / 0.56 h wall: 48/48 requests, 0 failures, 0
+tracebacks**, ended by a second host suspension (1 159.5 s). Its table, and the table of the run that
+followed it, are in `docs/SOAK-REPORT.md`; the raw sampler and workload files for runs D and E are
+preserved in `docs/evidence/soak/`.
+
+**Run F — the merged release, started 2026-12-04T12:02:47Z**, is the run that carries the 24 h attempt
+under the owner's policy: count active hours, close out a suspension rather than hide it, start fresh
+afterwards.
 
 ### What can and cannot be claimed
 
@@ -564,7 +574,7 @@ workspace-search and status lines they supersede.
 
 ## M. Recommendation and owner authorization
 
-**Recommendation: RELEASE READY WITH DOCUMENTED LIMITATIONS.**
+**Recommendation: RELEASE READY WITH DOCUMENTED LIMITATIONS.** *(Accepted by the owner; merged as `6579bf7` — §N.)*
 
 **Owner authorization (2026-12-04):** the founder reviewed this report and approved the merge of
 PR #3 with gate G9 documented as an environment limitation rather than a passed 24 h test; R10
@@ -612,3 +622,40 @@ candidate; (b) whether to wait for the 24 h soak to finish, which will add the c
 but cannot change the code evidence; (c) whether approval expiry (R10) must be implemented before
 release — my recommendation is to document it for `1.0.0rc1` and implement it in the next cycle,
 because doing it now would add a new approval mechanism at the last moment.
+
+
+---
+
+## N. Post-merge reconciliation (2026-12-04, Mission 015)
+
+This section was added after the report was written. Nothing above was rewritten; where a statement
+above described the pre-merge state, it is left in place and corrected here.
+
+| Item | State | Label |
+|---|---|---|
+| Owner authorization | given 2026-12-04: merge approved with G9 documented as a limitation, R10 accepted as documented, soak to continue counting active hours | VERIFIED (recorded in §M) |
+| Merge event | PR #3 merged 2026-12-04T11:28:06Z | VERIFIED |
+| Merge commit | **`6579bf7`**, parents `210379a` (main) and `988cac2` (this branch's head at the time) | VERIFIED |
+| Default branch HEAD | `6579bf7` on `main` | VERIFIED |
+| Post-merge CI | `tests` workflow on `6579bf7`, event `push`, **success** (5 jobs: package, 3.10–3.13) | VERIFIED |
+| Release lock | `898d919` — still an ancestor of `main`; `src/` tree `508b1c0…` and `tests/` tree `e17a8d9…` identical at the lock, at `main` and at the branch tip; no code or test change after the lock | VERIFIED |
+| What changed after the lock | documentation only (this report, the soak report, status, and Mission 015's runbook) | VERIFIED |
+| Publication | **none** — no tag, no GitHub release, no package upload; `pypi.org/pypi/jarvis-assistant/1.0.0rc1` → 404 | VERIFIED |
+| Test count | 705 passed, 0 failed, 0 skipped on the merged tree (193 s) | VERIFIED |
+| Soak, run D (the lock) | closed at 1.18 h active / 1.51 h wall, **223/223 requests, 0 failures, 0 tracebacks**, 20.4 min host suspension recorded | VERIFIED |
+| Soak, run E (merged tree) | closed at 0.25 h active, 48/48 requests, 0 failures, a second host suspension (19.3 min) | VERIFIED |
+| Soak, run F (merged tree) | started 2026-12-04T12:02:47Z, running while the handover was written | VERIFIED (running) |
+| 24 h continuous soak | **not achieved**; G9 remains "limitation documented" | VERIFIED |
+
+**Adjudication of the two limitations the report leaned on:**
+
+* *G9 (24 h soak)* — unchanged. Three separate runs were ended by host suspensions (14.68 h, 20.4 min,
+  19.3 min). The evidence supports "stable across ~4 h of verified active operation with zero failed
+  requests", not "ran for a day". No aggregate is presented as continuity.
+* *R10 (approvals do not expire)* — accepted as a documented limitation for this release, with a
+  mandatory six-step review procedure in `docs/OPERATIONS-RUNBOOK.md` §8.1. No expiry logic was added.
+
+**Mission 015** performed the post-merge audit, reconciled the documentation, verified installation,
+backup/restore, security procedures and the kill switch on the merged tree, and produced
+`docs/OPERATIONS-RUNBOOK.md` and `docs/REPORT-015.md`. Its verdict is **OPERATIONAL HANDOVER COMPLETE
+WITH OWNER ACTIONS REQUIRED**; the owner actions are listed in `docs/REPORT-015.md` §N.
